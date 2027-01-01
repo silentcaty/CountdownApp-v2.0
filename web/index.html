@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#c0e9de">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <link rel="icon" href="assets/clock.svg">
+  <link rel="stylesheet" href="style.css">
+  <title>Countdown</title>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div id="coast" aria-hidden="true"></div>
+  <header id="header"></header>
+  <main id="main"><div class="splash"><img src="assets/clock.svg" alt="Countdown"></div></main>
+  <aside id="curtain" hidden></aside>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

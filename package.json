@@ -1,0 +1,23 @@
+{
+  "name": "countdown-focus",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "test:ui": "node tests/ui.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/manrope": "6.0.0",
+    "esbuild": "0.28.2",
+    "lucide": "1.98.0",
+    "playwright-core": "1.66.1",
+    "sharp": "0.35.6",
+    "typescript": "5.9.3"
+  }
+}
