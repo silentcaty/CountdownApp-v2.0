@@ -190,11 +190,19 @@ export class Live {
     clearTimeout(this.sendTimer)
     this.writing = (async () => {
       try {
-        for (let i = 0; i < 6 && this.valid(); i++) {
+        // Manual sync has no background watcher. Keep the same promise open until
+        // every page and queued edit is acknowledged, yielding to UI controls regularly.
+        const automatic = this.state.autoSync
+        let stalled = 0
+        for (let page = 1; this.valid(); page++) {
+          if (automatic && !this.state.autoSync) return false
+          const c = this.link, cursor = c.cursor, rev = c.rev, count = c.dirty.length, pending = c.pending
           if (!await this.exchange(false)) return this.valid()
+          if (c.cursor !== cursor || c.rev !== rev || c.dirty.length !== count || c.pending !== pending) stalled = 0
+          else if (++stalled >= 3) throw Error('同步进度未更新，更改暂存本机，请稍后重试')
+          if (page % 6 === 0) await new Promise(resolve => setTimeout(resolve, 0))
         }
-        if (this.valid()) this.kick(true)
-        return this.valid()
+        return false
       } catch (e) { this.fail(e); return false }
       finally {
         this.inflight = ''
@@ -221,6 +229,7 @@ export class Live {
     const received = Date.now()
     if (packet.uid !== c.uid || !seq(packet.rev) || !seq(packet.cursor) || !seq(packet.now) ||
         !seq(packet.elapsed) || typeof packet.more !== 'boolean' ||
+        packet.rev < rev || packet.cursor < cursor || (packet.more && packet.cursor === cursor) ||
         !(id(packet.opid) || packet.opid === '') || typeof packet.owner !== 'string' || packet.owner.length > 32 ||
         (packet.rev !== rev && packet.run === undefined) || (packet.run != null &&
           (!validSession(packet.run) || !id(packet.run.id)))) throw Error('同步响应异常，保留本机数据')

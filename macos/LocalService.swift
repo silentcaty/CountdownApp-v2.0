@@ -5,17 +5,20 @@ import Foundation
 final class LocalService: @unchecked Sendable {
     private var server: Process?
     private var hostInput: Pipe?
+    private var hostEnded: DispatchSemaphore?
     private var info: Object?
     private let gate = NSLock()
 
-    private func spawn(_ args: [String]) throws -> (Process, Pipe, Pipe) {
+    private func spawn(_ args: [String]) throws -> (Process, Pipe, Pipe, DispatchSemaphore) {
         let p = Process(), input = Pipe(), output = Pipe()
+        let ended = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in ended.signal() }
         p.executableURL = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("CountdownLocal")
         p.arguments = args
         p.standardInput = input
         p.standardOutput = output
         try p.run()
-        return (p, input, output)
+        return (p, input, output, ended)
     }
     private func result(_ pipe: Pipe) throws -> Object {
         var data = Data()
@@ -36,19 +39,28 @@ final class LocalService: @unchecked Sendable {
         throw Problem("无法连接已确认的电脑，请检查网络与配对信息")
     }
     private func run(_ name: String, _ payload: Object? = nil) throws -> Object {
-        let (p, input, output) = try spawn([name])
+        let (p, input, output, ended) = try spawn([name])
         if let payload {
             try input.fileHandleForWriting.write(contentsOf: JSONSerialization.data(withJSONObject: payload))
         }
         try input.fileHandleForWriting.close()
         let value = try result(output)
-        p.waitUntilExit()
+        finish(p, ended)
         return value
+    }
+    // A Process can be launched on a worker and stopped from the UI thread.
+    // Bound shutdown without spinning a nested AppKit event loop on that thread.
+    private func finish(_ p: Process, _ ended: DispatchSemaphore) {
+        if ended.wait(timeout: .now() + 2) == .timedOut && p.isRunning {
+            p.terminate()
+            _ = ended.wait(timeout: .now() + 0.5)
+        }
     }
     private func halt() {
         try? hostInput?.fileHandleForWriting.close()
-        server?.waitUntilExit()
+        if let server, let hostEnded { finish(server, hostEnded) }
         server = nil
+        hostEnded = nil
         hostInput = nil
         info = nil
     }
@@ -62,8 +74,9 @@ final class LocalService: @unchecked Sendable {
         defer { gate.unlock() }
         if let info, info["ip"] as? String == ip, server?.isRunning == true { return info }
         halt()
-        let (p, input, output) = try spawn([testing ? "test-loopback" : "serve", directory.path, ip])
+        let (p, input, output, ended) = try spawn([testing ? "test-loopback" : "serve", directory.path, ip])
         server = p
+        hostEnded = ended
         hostInput = input
         do {
             let value = try result(output)

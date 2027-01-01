@@ -110,6 +110,46 @@ test('one authoritative clock, persistent pause, shared breaks, named sound and 
   assert.equal(c.state.session,null)
   assert.equal(c.state.cloud.rev,5)
 })
+test('one manual sync drains every history page and prioritizes controls between batches',async t=>{
+  const {a,b}=await fixture(t)
+  const now=Date.now(), count=1200
+  for(let i=0;i<count;i++){
+    const start=now-(count-i)*86400000
+    write(a.state,'h:'+uuid(),{start,end:start+1500000,name:'番茄专注',task:'练习 '+i,
+      focus:1500,rests:0,completed:true},start+1500000)
+  }
+  a.start('大批量同步')
+  let pages=0, pauseSeen=false
+  a.live.io.send=async body=>{
+    const response=await a.tx(body)
+    if(Object.keys(body.records).length && ++pages===2) a.toggle()
+    if(body.mutation?.run?.paused){
+      assert.equal(pages,2)
+      pauseSeen=true
+    }
+    return response
+  }
+  await a.sync()
+  assert.equal(pauseSeen,true)
+  assert.equal(a.state.cloud.dirty.length,0)
+  await b.sync()
+  assert.equal(b.state.session.paused,true)
+  assert.equal(Object.keys(b.state.library.records).length,count)
+  assert.deepEqual(b.state.library,a.state.library)
+  assert.equal(b.state.cloud.cursor,a.state.cloud.cursor)
+})
+test('a stalled history cursor fails without reporting success or dropping local changes', async t=>{
+  const {a,b}=await fixture(t)
+  a.live.io.send=async body=>({...await a.tx(body),more:true,cursor:body.cursor})
+  set(a.state,'sound','bowl')
+  assert.equal(await a.live.sync(),false)
+  assert.ok(a.failures.length)
+  assert.deepEqual(a.state.cloud.dirty,['s:sound'])
+  a.live.io.send=a.tx
+  await a.sync()
+  await b.sync()
+  assert.equal(getPreferences(b.state).sound,'bowl')
+})
 test('simultaneous starts converge; an offline stale stop never replaces another device’s changes',async t=>{
   const {a,b}=await fixture(t)
   a.start('甲')

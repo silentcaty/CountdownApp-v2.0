@@ -1,6 +1,12 @@
 import AppKit
 import WebKit
 
+private func testStep(_ stage: String) {
+    if CommandLine.arguments.contains("--smoke-test") {
+        FileHandle.standardError.write(Data(("Countdown test · " + stage + "\n").utf8))
+    }
+}
+
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     let testing = CommandLine.arguments.contains("--smoke-test")
     let localService = LocalService()
@@ -18,12 +24,16 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     var compactStyle: NSWindow.StyleMask = []
     var hold: NSObjectProtocol?
     var pulse: Timer?
-    var lastTestStep = "launch"
+    var lastTestStep = "launch" {
+        didSet { testStep(lastTestStep) }
+    }
     let url = Bundle.main.resourceURL!.appendingPathComponent("web/index.html")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        lastTestStep = "create application directory"
         do { try FileManager.default.createDirectory(at: storage.base, withIntermediateDirectories: true) }
         catch { fail(error.localizedDescription); return }
+        lastTestStep = "create native window"
         installMenu()
         let configuration = WKWebViewConfiguration()
         configuration.mediaTypesRequiringUserActionForPlayback = []
@@ -101,9 +111,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         return true
     }
     func applicationWillTerminate(_ notification: Notification) {
+        testStep("closing window")
         localService.stop()
         if let hold { ProcessInfo.processInfo.endActivity(hold) }
         pulse?.invalidate()
+        testStep("shutdown complete")
     }
     func compact(_ enabled: Bool) {
         if enabled == (compactFrame != nil) || previousFrame != nil { return }
@@ -179,6 +191,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         func reply(_ value: Any?, _ error: String? = nil) {
             let result: Object = ["id": id, "value": value ?? NSNull(), "error": (error as Any?) ?? NSNull()]
             self.web.callAsyncJavaScript("window.receive(id, value, error)", arguments: result, in: nil, in: .page)
+        }
+        if testing && ["read","ready","account","login","lan","cloud","logout"].contains(name) {
+            lastTestStep = "bridge " + name
         }
         do {
             var result: Any? = true
@@ -316,6 +331,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
                 }
             }
         }
+    }
+}
+if CommandLine.arguments.contains("--smoke-test") {
+    testStep("initializing AppKit")
+    // This deadline also covers synchronous AppKit or Keychain calls on the main thread.
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 65) {
+        testStep("native test exceeded 65 seconds")
+        _exit(1)
     }
 }
 let application = NSApplication.shared
