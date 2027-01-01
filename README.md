@@ -5,11 +5,11 @@
 [下载 v3.1](https://github.com/silentcaty/CountdownApp-v2.0/releases/tag/v3.1) · [连接同一账号](docs/SYNC.md) · [从源码构建](docs/BUILD.md) · [查看 v2.0 源码](https://github.com/silentcaty/CountdownApp-v2.0/tree/2ca5aac714b594c52a4254df4893b22a40ed9835)
 
 <p align="center">
-  <img src="docs/screens/linked-windows.webp" alt="Windows 上已暂停的随机小憩倒计时，剩余 87 分 26 秒" width="72%">
-  <img src="docs/screens/linked-android.webp" alt="Android 上同一个计时也停在 87 分 26 秒" width="23%">
+  <img src="docs/screens/linked-windows.webp" alt="Windows 上已暂停的随机小憩倒计时，剩余 89 分 04 秒" width="72%">
+  <img src="docs/screens/linked-android.webp" alt="Android 上同一个计时也停在 89 分 04 秒" width="23%">
 </p>
 
-上图来自一次 Windows 与 Android 模拟器联调。手机点下暂停后，两端停在同一秒。
+上图来自一次 Windows 与 Android 模拟器联调。手机点下暂停后，两端都停在 89:04，并显示「由 Android 暂停」。
 
 ## 下载与安装
 

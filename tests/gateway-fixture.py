@@ -1,8 +1,9 @@
 """Verify account transport and keep credentials inside the loopback test."""
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 import ssl
+import subprocess
+from threading import Thread
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -24,5 +25,12 @@ context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain("test.pem", "test.key")
 with HTTPServer(("127.0.0.1", 0), Handler) as server:
     server.socket = context.wrap_socket(server.socket, server_side=True)
-    Path("port").write_text(str(server.server_port))
-    server.serve_forever()
+    # Start the client only when bind, listen and TLS setup have succeeded.
+    # On a cold CI machine even launching Python can outlast a fixed readiness loop.
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        subprocess.run(["./GatewayTest", str(server.server_port)], check=True, timeout=80)
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
