@@ -140,6 +140,7 @@ async function devices() {
       pages.push(p)
       watch(p)
       let stored = '', account = null, token = ''
+      let unavailable = target === 'windows'
       states.push(()=>JSON.parse(stored))
       await p.exposeFunction('testNative', async json => {
         const { action, args } = JSON.parse(json)
@@ -159,6 +160,10 @@ async function devices() {
         if (action === 'logout') { account=null; token='' }
         if (action === 'cloud') {
           assert.ok(!args.body.includes(password))
+          if (unavailable) {
+            unavailable = false
+            return {status:403,body:'<html>Network unavailable</html>'}
+          }
           assert.ok(args.open || account?.url === args.url)
           const request = new Request(new URL('api/v1',args.url),{
             method:'POST', signal:controller.signal, body:args.body,
@@ -189,7 +194,14 @@ async function devices() {
       await savePicture(p,target+'-auth')
       await field(p,'user','阅读者_001')
       await field(p,'password',password)
-      if (target === 'windows') await field(p,'confirm',password)
+      if (target === 'windows') {
+        await field(p,'confirm',password)
+        await submit(p)
+        await p.locator('#error').filter({hasText:'使用局域网同步'}).waitFor()
+        assert.equal(account,null)
+        assert.equal(await p.locator('input[name=user]').inputValue(),'阅读者_001')
+        await p.locator('[data-a=lan]:enabled').waitFor()
+      }
       await submit(p)
       if (target === 'windows') {
         await p.locator('#rescue').waitFor()
@@ -215,6 +227,7 @@ async function devices() {
     for (const state of states) assert.deepEqual(state().session,shared)
     await act(phone,'toggle')
     await Promise.all(pages.map(p=>visible(p,'继续专注')))
+    await Promise.all(pages.map(p=>p.locator('#hint').filter({hasText:'由 Android 暂停'}).waitFor()))
     const digits = await Promise.all(pages.map(p=>p.locator('#time').textContent()))
     assert.equal(new Set(digits).size,1)
     await savePicture(phone,'phone-paused')

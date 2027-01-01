@@ -30,7 +30,10 @@ test('login normalization, validation and derivation agree across platforms', as
   assert.notEqual(await secret('专注a',password,true),key)
   assert.notEqual(await secret('专注a',password,false,'https://host.invalid/'),key)
   assert.throws(()=>credential({uid:uuid(),user:'bad',device:uuid(),token:'0'.repeat(64)},'good',service))
-  await assert.rejects(request(async()=>({status:403,body:'<html>blocked</html>'}),service,{op:'sync'}),/无法访问/)
+  const blocked = async()=>({status:403,body:'<html>blocked</html>'})
+  await assert.rejects(request(blocked,service,{op:'register'}),/403.*使用局域网同步/)
+  await assert.rejects(request(blocked,service,{op:'sync'}),/无法访问.*暂存本机/)
+  await assert.rejects(request(async()=>({status:403,body:'{"error":"credentials"}'}),service,{op:'login'}),/账号或密码不正确/)
   await assert.rejects(request(async()=>({status:401,body:'{"error":"expired"}'}),service,{op:'sync'}),Expired)
 })
 test('twelve distinct named cues are bundled and v3.0 choices keep their meaning',()=>{

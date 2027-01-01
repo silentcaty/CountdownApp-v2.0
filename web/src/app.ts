@@ -92,9 +92,11 @@ function paint(view: Snapshot | null) {
         document.title = (run.paused ? '已暂停' : view.phase === 'done' ? '专注完成' : text) + ' · Countdown'
         return
       }
+      const owner = state.autoSync && !state.cloud?.pending ? state.cloud?.owner : ''
       const hint = ui.connecting ? '正在核对其他设备的进度…' :
         ui.error && state.autoSync && ui.account ? '网络中断 · 暂用本机进度' : view.phase === 'done' ? '实际专注 ' + duration(Math.floor(view.focus / 1000)) :
-        run.paused ? '计时已暂停' :
+        run.paused ? owner && ['Windows','Android','macOS'].includes(owner) ?
+          '由 ' + owner + ' 暂停' : '已专注 ' + clock(view.focus) :
           view.phase === 'finish' ? '本轮专注已完成' :
             view.phase === 'break' ? '总计时剩余 ' + clock(view.left) :
               view.next ? clock(view.nextIn) + ' 后小憩' : '预计 ' + timeString(clockNow(state) + view.left) + ' 结束'

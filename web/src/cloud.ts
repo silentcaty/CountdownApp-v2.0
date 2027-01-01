@@ -74,7 +74,14 @@ export async function request<T>(call: (p: CloudArgs)=>Promise<CloudReply>, url:
   const response = await call({ url: normalizeService(url), open, body: JSON.stringify(payload) })
   let data
   try { data = JSON.parse(response.body) }
-  catch { throw Error(response.status === 403 ? '当前网络无法访问同步服务。请检查网络或使用自己的服务地址。' : '无法连接同步服务，请检查地址和网络') }
+  catch {
+    if (response.status === 403) {
+      const help = open ? '同一 Wi-Fi 下可在登录页选择「使用局域网同步」，局域网账号独立。'
+        : '更改暂存本机。请检查网络，恢复连接后再同步。'
+      throw Error('当前网络无法访问同步服务（403）。' + help)
+    }
+    throw Error('无法连接同步服务，请检查地址和网络')
+  }
   if (!open && response.status === 401 && data?.error === 'expired') throw new Expired(messages.expired)
   if (!data || data.error || response.status !== 200 || !seq(data.now))
     throw Error(Object.hasOwn(messages,data?.error) ? messages[data.error] : '连接同步服务失败，请检查地址或稍后重试')
