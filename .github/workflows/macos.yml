@@ -1,0 +1,29 @@
+name: macOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, v3-development]
+    paths:
+      - 'macos/**'
+      - 'web/**'
+      - 'resources/**'
+      - 'scripts/macos.sh'
+      - 'tests/**'
+permissions:
+  contents: read
+jobs:
+  universal:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node --test tests/*.test.mjs
+      - run: bash scripts/macos.sh
+      - run: dist/Countdown.app/Contents/MacOS/Countdown --smoke-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Countdown-macOS
+          path: dist/Countdown-macOS-universal.zip
+          if-no-files-found: error
