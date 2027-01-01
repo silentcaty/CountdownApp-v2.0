@@ -27,9 +27,12 @@ public final class MainActivity extends Activity {
     private String pending, exportData;
     private int pendingId;
     private boolean ready;
+    private String notificationRun;
+    private boolean requestedPause;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState == null) takeAction(getIntent());
         storage = new Storage(this);
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.rgb(194, 234, 224));
@@ -133,7 +136,8 @@ public final class MainActivity extends Activity {
             switch (action) {
                 case "timer":
                     String phase = args.getString("phase");
-                    if ("idle".equals(phase) || "done".equals(phase) || args.getBoolean("paused")) {
+                    if ("idle".equals(phase) || "done".equals(phase) ||
+                            (args.getBoolean("paused") && !args.optBoolean("connected"))) {
                         TimerService.cancel(this);
                     } else {
                         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -169,7 +173,7 @@ public final class MainActivity extends Activity {
                     }
                     break;
                 case "tray": moveTaskToBack(true); break;
-                case "ready": ready = true; break;
+                case "ready": ready = true; dispatchControl(); break;
                 case "export": case "import": case "pickSound":
                     if (pending != null) throw new IOException("已有打开的文件选择器");
                     boolean save = "export".equals(action);
@@ -220,6 +224,25 @@ public final class MainActivity extends Activity {
     private void back() {
         if (ready) web.evaluateJavascript("window.command('back')", null);
         else moveTaskToBack(true);
+    }
+    private void takeAction(Intent intent) {
+        if (intent == null || !TimerService.CONTROL.equals(intent.getAction())) return;
+        String id = intent.getStringExtra("run");
+        if (id == null || !id.matches("[a-f0-9]{32}")) return;
+        notificationRun = id;
+        requestedPause = intent.getBooleanExtra("pause", true);
+        intent.removeExtra("run");
+        if (ready) dispatchControl();
+    }
+    private void dispatchControl() {
+        if (notificationRun == null) return;
+        web.evaluateJavascript("window.controlFromAlert(" + JSONObject.quote(notificationRun)
+                + "," + requestedPause + ")", null);
+        notificationRun = null;
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        takeAction(intent);
     }
     @Override public void onBackPressed() { back(); }
     @Override protected void onResume() {

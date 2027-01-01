@@ -78,7 +78,8 @@ final class LocalService: @unchecked Sendable {
                 let value: Object
                 if action == "cloud" {
                     let open = args["open"] as? Bool == true
-                    let cert = (open ? args : auth)?["cert"] as? String
+                    let source: Object = open ? args : (auth ?? [:])
+                    let cert = source["cert"] as? String
                     guard let cert, !cert.isEmpty, let url = args["url"] as? String,
                         let body = args["body"] as? String,
                         open || (url == auth?["url"] as? String && auth?["device"] as? String == args["device"] as? String)
@@ -90,7 +91,9 @@ final class LocalService: @unchecked Sendable {
                     case "start":
                         value = try self.serve(args["ip"] as? String ?? "", directory: directory, testing: testing)
                     case "stop": self.stop(); value = ["stopped": true]
-                    case "interfaces": value = try self.run("interfaces")
+                    case "interfaces":
+                        if testing { value = ["interfaces": [["ip":"10.0.2.2","name":"Loopback test"]]] }
+                        else { value = try self.run("interfaces") }
                     case "probe": value = try self.run("client", ["probe":true,"url":args["url"] as? String ?? ""])
                     default: throw Problem("不支持的局域网请求")
                     }

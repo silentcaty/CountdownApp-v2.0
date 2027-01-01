@@ -242,6 +242,55 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         alert.runModal()
         NSApp.terminate(nil)
     }
+    func verifyAccount() {
+        lastTestStep = "local registration and session"
+        let script = """
+            const waitFor = async (selector) => {
+                for (let i = 0; i < 70; i++) {
+                    const el = document.querySelector(selector)
+                    if (el) return el
+                    const err = document.querySelector('#error:not([hidden])')
+                    if (err) return null
+                    await new Promise(resolve => setTimeout(resolve, 100))
+                }
+                return null
+            }
+            if (!globalThis.crypto?.subtle) return 'secure login unavailable'
+            window.command('sync')
+            window.command('lan')
+            const host = await waitFor('#host-lan')
+            if (!host) return 'network selection'
+            host.requestSubmit()
+            if (!await waitFor('#connect [name=confirm]')) return 'account registration'
+            const f = document.querySelector('#connect')
+            f.elements.user.value = 'countdown_mac'
+            f.elements.password.value = f.elements.confirm.value = password
+            f.requestSubmit()
+            if (!await waitFor('#rescue')) return 'credential persistence'
+            window.command('saved-code')
+            window.command('sync')
+            window.command('sync-now')
+            if (!await waitFor('[data-a=sync-now]:enabled') || document.querySelector('#live-status.warn')) return 'authenticated sync'
+            document.querySelector('[data-a=auth][data-val=delete]').click()
+            const remove = await waitFor('#connect[data-mode=delete]')
+            if (!remove) return 'account settings'
+            remove.elements.password.value = password
+            remove.requestSubmit()
+            if (!await waitFor('dialog:not([open])')) return 'account removal'
+            return 'ok'
+            """
+        web.callAsyncJavaScript(script, arguments: ["password": UUID().uuidString], in: nil, in: .page) { result in
+            switch result {
+            case .success(let value):
+                guard let status = value as? String, status == "ok" else {
+                    self.fail("account " + (value as? String ?? "unexpected response")); return
+                }
+                print("OK: native WKWebView, start, pause, disk persistence, restore, local TLS, registration, sync and deletion")
+                NSApp.terminate(nil)
+            case .failure(let error): self.fail("account " + error.localizedDescription)
+            }
+        }
+    }
     func smokeTest() {
         lastTestStep = "timer rendering"
         web.evaluateJavaScript("document.querySelector('#time').textContent") { value, error in
@@ -262,8 +311,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
                     self.command("reset")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                         guard !self.active else { self.fail("reset"); return }
-                        print("OK: native WKWebView, start, pause, disk persistence, restore, reset")
-                        NSApp.terminate(nil)
+                        self.verifyAccount()
                     }
                 }
             }

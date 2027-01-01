@@ -21,7 +21,8 @@ interface BridgeApi {
   screen: [{ active: boolean }, boolean]
   mini: [{ active: boolean }, boolean]
   appearance: [{ dark: boolean }, boolean]
-  timer: [{ phase: string; paused: boolean; title: string; sound: string; volume: number;
+  timer: [{ phase: string; paused: boolean; id: string; remaining: string; connected:boolean;
+    title: string; sound: string; volume: number;
     quiet: boolean; events: { at: number; phase: string }[] }, boolean]
   notify: [{ title: string; message: string }, boolean]
   ready: [undefined, boolean]
@@ -33,6 +34,7 @@ declare global {
     CountdownNative?: { post: (s: string) => void }
     receive: (id: number, value: unknown, error?: string | null) => void
     command: (action: string) => void
+    controlFromAlert: (id: string, paused: boolean) => void
   }
 }
 export const platform = window.CountdownNative ? 'android' : window.chrome?.webview ? 'windows' :

@@ -11,6 +11,7 @@ export interface UI {
   page: Page
   account: Account | null
   syncing: boolean
+  connecting: boolean
   error: string
   immersive: boolean
   mini: boolean
@@ -45,8 +46,8 @@ export function header(s: State, ui: UI) {
       ${btn('mute', p.muted ? '开启提示音' : '静音', p.muted ? 'VolumeX' : 'Volume2')}
       ${btn('theme', '切换明暗主题', document.documentElement.dataset.dark === 'yes' ? 'Sun' : 'Moon')}
       <button data-a="sync" class="cloud-btn ${ui.error ? 'warn' : ''}" aria-label="账号与同步">
-        ${icon(ui.syncing ? 'CloudSync' : ui.error ? 'CloudOff' : ui.account ? s.autoSync ? 'CloudCheck' : 'Cloud' : 'Cloud', 19)}
-        <span>${ui.syncing ? '同步中' : ui.error ? '待同步' : ui.account ? s.autoSync ? s.synced ? '已连接' : '连接中' : '手动同步' : '登录'}</span>
+        ${icon(ui.syncing || ui.connecting ? 'CloudSync' : ui.error ? 'CloudOff' : ui.account && s.autoSync ? 'CloudCheck' : 'Cloud', 19)}
+        <span>${ui.connecting ? '连接中' : ui.syncing ? '同步中' : ui.error ? '待同步' : ui.account ? s.autoSync ? s.synced ? '已连接' : '连接中' : '手动同步' : '登录'}</span>
       </button>
     </div>`
 }
@@ -194,7 +195,7 @@ export function settings(s: State, ui: UI) {
     ${heading('个性化', '设置', `<button class="ghost" data-a="about">${icon('Info', 17)}关于</button>`)}
     <div class="sheet">
       ${row('Cloud', '账号与同步', `<button class="ghost" data-a="sync">${ui.account ? '管理' : '登录'}${icon('ChevronRight', 16)}</button>`,
-        ui.account ? esc(ui.account.user) + (ui.error ? ' · 待重试' : s.autoSync ? ' · 实时同步' : ' · 手动同步') : '同一账号跨设备查看和控制计时')}
+        ui.account ? esc(ui.account.user) + (ui.connecting ? ' · 连接中' : ui.error ? ' · 待重试' : s.autoSync ? ' · 实时同步' : ' · 手动同步') : '同一账号跨设备查看和控制计时')}
       ${row('Target', '每日目标', `<button class="text-btn" data-a="goal">${p.goal} 分钟 ${icon('ChevronRight', 15)}</button>`)}
       ${row('SlidersHorizontal', '专注方案', `<button data-a="plans" class="text-btn">管理 ${icon('ChevronRight', 15)}</button>`, '切换、创建或调整计时与休息间隔')}
     </div>

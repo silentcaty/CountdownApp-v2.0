@@ -598,3 +598,8 @@ dialog .row .switch { flex-shrink: 0; }
 }
 .local-actions { display: flex; justify-content: space-between; }
 #connect [data-a=lan] { margin-top: 8px; font-size: 13px; min-height: 32px; }
+
+@media (min-width: 681px) and (min-height: 510px) {
+  #toast[data-source=clock] { top: var(--header); bottom: auto; left: auto; right: var(--padding); transform: none; }
+}
+.mini #toast { display: none !important; }

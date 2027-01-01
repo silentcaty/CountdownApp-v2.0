@@ -11,6 +11,7 @@ import java.io.File;
 /** Uses absolute deadlines produced by the shared engine. An in-process callback handles
  * short intervals while awake. A single alarm wakes us when the device is asleep. */
 public final class TimerService extends Service {
+    static final String CONTROL = "io.github.silentcaty.countdown.CONTROL";
     private static final int ONGOING = 301, ALERT = 302;
     private static final String PROGRESS = "focus", REMINDERS = "reminders";
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -55,7 +56,8 @@ public final class TimerService extends Service {
             config = new JSONObject(data);
             if (fresh) {
                 settings(this).edit().putString("schedule", data).apply();
-                if (config.optInt("volume", 0) == 0 || "focus".equals(config.optString("phase"))) stopSound();
+                if (config.optBoolean("paused") || config.optInt("volume", 0) == 0 ||
+                        "focus".equals(config.optString("phase"))) stopSound();
                 notifications.cancel(ALERT);
             }
             startForeground(ONGOING, progress(config.getString("phase"), 0));
@@ -75,24 +77,51 @@ public final class TimerService extends Service {
     }
     private Notification progress(String phase, long when) {
         String title = "focus".equals(phase) ? "专注中" : "finish".equals(phase) ? "专注完成 · 休息中" : "短暂小憩";
+        String detail = config.optString("title", "Countdown");
         if ("focus".equals(phase) && when > 0) {
+            // Show the same remaining duration as the dial, even with a break scheduled.
             JSONArray events = config.optJSONArray("events");
             for (int i = 0; events != null && i < events.length(); i++) {
                 JSONObject event = events.optJSONObject(i);
-                if (event != null && event.optLong("at") == when) {
-                    title += "break".equals(event.optString("phase")) ? " · 距下次小憩" : " · 距本轮结束";
+                if (event == null || event.optLong("at") < when) continue;
+                String target = event.optString("phase");
+                if ("break".equals(target) && event.optLong("at") == when) {
+                    String clock = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT)
+                        .format(new java.util.Date(when));
+                    detail = clock + " 小憩 · " + detail;
+                }
+                if ("finish".equals(target) || "done".equals(target)) {
+                    when = event.optLong("at");
+                    title += " · 本轮剩余";
                     break;
                 }
             }
         }
+        boolean paused = config.optBoolean("paused");
+        if (paused) title = "已暂停 · " + config.optString("remaining");
         Notification.Builder builder = notification(PROGRESS).setOngoing(true).setOnlyAlertOnce(true)
-            .setContentTitle(title).setContentText(config.optString("title", "Countdown"));
-        if (when > 0) builder.setWhen(when).setUsesChronometer(true).setChronometerCountDown(true).setShowWhen(true);
+            .setContentTitle(title).setContentText(detail);
+        Intent control = new Intent(this, MainActivity.class).setAction(CONTROL)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("run", config.optString("id")).putExtra("pause", !paused);
+        PendingIntent action = PendingIntent.getActivity(this, paused ? 303 : 304, control,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        builder.addAction(new Notification.Action.Builder(
+            android.graphics.drawable.Icon.createWithResource(this, R.drawable.notification),
+            paused ? "继续计时" : "暂停计时", action).build());
+        if (paused) builder.setShowWhen(false);
+        else if (when > 0) builder.setWhen(when).setUsesChronometer(true).setChronometerCountDown(true).setShowWhen(true);
         return builder.build();
     }
     private void update(boolean alert) {
         handler.removeCallbacks(advance);
         alarms.cancel(alarm(this));
+        // Keep the foreground notification while a shared timer is paused. Stopping
+        // it here would prevent a remote resume while Android is in the background.
+        if (config.optBoolean("paused")) {
+            notifications.notify(ONGOING, progress(config.optString("phase"),0));
+            return;
+        }
         JSONArray events = config.optJSONArray("events");
         long now = System.currentTimeMillis(), next = 0, occurred = 0;
         String prev = config.optString("phase", "focus"), phase = prev;

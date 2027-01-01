@@ -62,7 +62,7 @@ export function rescuePanel(code: string) {
 export function profilePanel(s: State, ui: UI) {
   const a = ui.account!
   const waiting = s.cloud?.pending || s.cloud?.dirty.length
-  const status = ui.error || (ui.syncing || waiting && s.autoSync ? '正在同步…' : s.synced ?
+  const status = ui.error || (ui.connecting || ui.syncing || waiting && s.autoSync ? '正在同步…' : s.synced ?
     '上次同步 ' + dateString(s.synced) + ' ' + timeString(s.synced) : '正在连接…')
   return `<div class="signin-intro"><div class="symbol">${icon(ui.error ? 'CloudOff' : 'CloudCheck',24)}</div>
     <div><strong>${esc(a.user)}</strong><small id="live-status" class="${ui.error ? 'warn' : ''}">${esc(status)}</small></div></div>

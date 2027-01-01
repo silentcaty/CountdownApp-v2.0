@@ -15,7 +15,7 @@ import { choosePlan, curtain, desktop, editPlan, header, planId,
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const main = $('#main'), dialog = $<HTMLDialogElement>('#dialog'), shade = $('#curtain')
 const media = matchMedia('(prefers-color-scheme: dark)')
-const ui: UI = { page: 'timer', syncing: false, account: null, error: '', immersive: false, mini: false, days: 7, limit: 25 }
+const ui: UI = { page: 'timer', syncing: false, connecting:false, account: null, error: '', immersive: false, mini: false, days: 7, limit: 25 }
 let state: State
 let previousPhase = '', previousDay = '', full = false, dismissed = ''
 let suspendedDialog = false, resumeOnCancel = false
@@ -92,7 +92,8 @@ function paint(view: Snapshot | null) {
         document.title = (run.paused ? '已暂停' : view.phase === 'done' ? '专注完成' : text) + ' · Countdown'
         return
       }
-      const hint = view.phase === 'done' ? '实际专注 ' + duration(Math.floor(view.focus / 1000)) :
+      const hint = ui.connecting ? '正在核对其他设备的进度…' :
+        ui.error && state.autoSync && ui.account ? '网络中断 · 暂用本机进度' : view.phase === 'done' ? '实际专注 ' + duration(Math.floor(view.focus / 1000)) :
         run.paused ? '计时已暂停' :
           view.phase === 'finish' ? '本轮专注已完成' :
             view.phase === 'break' ? '总计时剩余 ' + clock(view.left) :
@@ -110,7 +111,7 @@ function paint(view: Snapshot | null) {
 }
 
 function modal(title: string, body: string, name = '') {
-  dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${esc(title)}</h2>${btn('close', '关闭', 'X')}</div>
+  dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${esc(title)}</h2>${name === 'rescue' ? '' : btn('close', '关闭', 'X')}</div>
     <div class="dialog-body">${body}<p class="error" id="error" role="alert" hidden></p></div>`
   dialog.dataset.name = name
   if (!dialog.open && !suspendedDialog) dialog.showModal()
@@ -205,6 +206,7 @@ function background() {
   if (platform === 'web') return
   const run = state.session, view = snap(), p = prefs()
   void call('timer', { phase: view?.phase ?? 'idle', paused: !!run?.paused,
+    id: run?.id || '', remaining: clock(view?.remaining || 0), connected:!!ui.account && state.autoSync,
     title: run?.task || run?.plan.name || 'Countdown', sound: selectSound(),
     volume: p.muted || p.alerts === 'quiet' ? 0 : p.volume, quiet: p.alerts === 'quiet',
     events: run ? schedule(run, clockNow(state)).map(e => ({...e, at:e.at-(state.cloud?.offset || 0)})) : [] }).catch(report)
@@ -315,6 +317,7 @@ async function resumeAccount() {
       }
     } catch(e) {
       if (ui.account===a) {
+        ui.connecting=false
         ui.error=message(e)
         refreshAccount()
       }
@@ -353,7 +356,7 @@ async function forget(keep = false) {
   live = undefined
   ui.account = null
   ui.error = ''
-  ui.syncing = false
+  ui.syncing = ui.connecting = false
   backup = undefined
   resumeOnCancel = false
   close(true)
@@ -378,7 +381,8 @@ async function forget(keep = false) {
   await Promise.all([save(false), call('logout')])
 }
 function received(e: SyncEvent) {
-  const hadError = !!ui.error
+  const hadError = !!ui.error || ui.connecting
+  ui.connecting = false
   ui.error = ''
   if (e.timer) {
     stopAudio()
@@ -410,16 +414,18 @@ function connectLive() {
   live?.stop()
   if (!ui.account?.uid) return
   attach(state,ui.account.uid)
+  ui.connecting = state.autoSync
   live = new Live(state,{
     send: body => rpc<Packet>(body),
-    visible: () => desktop || !document.hidden || !!state.session && !state.session.paused && snap()?.phase !== 'done',
+    visible: () => desktop || !document.hidden || !!state.session && snap()?.phase !== 'done',
     received,
     failed(error) {
       if (error instanceof Expired) {
         void forget().then(() => toast(error.message)).catch(report)
         return
       }
-      if (ui.error === error.message) return
+      if (ui.error === error.message && !ui.connecting) return
+      ui.connecting = false
       ui.error = error.message
       if (ui.page === 'settings') render()
       refreshAccount()
@@ -428,7 +434,7 @@ function connectLive() {
   live.kick(true)
 }
 async function synchronize() {
-  if (!live && ui.account?.host) await resumeAccount()
+  if (ui.account?.host && (!live || ui.error)) await resumeAccount()
   if (!live || ui.syncing) return
   ui.syncing = true
   refreshAccount()
@@ -457,7 +463,8 @@ async function authorize(form: HTMLFormElement,data: FormData) {
   authenticating = true
   try {
     const local = !!(selectedPeer?.cert || ui.account?.cert)
-    const proof = await secret(user,password,local)
+    const url = ui.account?.url || selectedPeer?.url || normalizeService(value('url'))
+    const proof = await secret(user,password,local,url)
     let rescue = ''
     if (mode === 'delete') {
       await rpc({op:'delete',secret:proof})
@@ -465,10 +472,9 @@ async function authorize(form: HTMLFormElement,data: FormData) {
       toast('账号与云端数据已删除')
       return
     } else if (mode === 'password') {
-      const next = await secret(user,value('next'),local)
+      const next = await secret(user,value('next'),local,url)
       rescue = (await rpc<{rescue:string}>({op:'password',secret:proof,next})).rescue
     } else {
-      const url = selectedPeer?.url || normalizeService(value('url'))
       const pin = selectedPeer ? {cert:selectedPeer.cert,host:selectedPeer.host} : {}
       const result = await request<LoginResult>(p => call('cloud',{...p,...pin}),url,{
         op:mode, user, secret:proof, title:hostName, ...(mode === 'recover' ? {code:value('code')} : {})
@@ -599,7 +605,13 @@ async function action(a: string, v = '') {
       if (!run || snap()?.phase === 'done') start()
       else {
         state.session = pause(run, clockNow(state))
-        if (state.session.paused) sound.pause()
+        if (state.session.paused) {
+          sound.pause()
+          if (!shade.hidden) hideCurtain()
+        } else if (snap()?.phase === 'break' || snap()?.phase === 'finish') {
+          previousPhase = ''
+          update(clockNow(state),true)
+        }
         render()
         changedClock()
       }
@@ -724,6 +736,8 @@ async function action(a: string, v = '') {
     case 'sync-now': await synchronize(); return
     case 'auto':
       state.autoSync = !state.autoSync
+      if (!state.autoSync) { live?.offline(); ui.connecting = false; ui.error = '' }
+      background()
       await save(false)
       render()
       accountDialog()
@@ -783,7 +797,11 @@ async function action(a: string, v = '') {
       return
     case 'refresh-service': background(); return
     case 'tick': update(); return
-    case 'resume-app': update(); live?.kick(true); return
+    case 'resume-app':
+      update()
+      if (state.session && snap()?.phase !== 'done') background()
+      live?.kick(true)
+      return
     case 'back':
       if (dialog.open) close()
       else if (!shade.hidden) await action('dismiss')
@@ -810,6 +828,11 @@ function change(el: HTMLInputElement | HTMLSelectElement) {
 }
 function listen() {
   window.command = a => { void action(a).catch(report) }
+  window.controlFromAlert = (id,paused) => {
+    if (platform !== 'android' || state.session?.id !== id || state.session.paused === paused || snap()?.phase === 'done') return
+    if (dialog.dataset.name === 'stop') { resumeOnCancel = false; close(true) }
+    window.command('toggle')
+  }
   document.addEventListener('click', event => {
     const target = event.target as HTMLElement
     const button = target.closest<HTMLButtonElement>('[data-a]')
@@ -853,7 +876,22 @@ function listen() {
     live?.kick(true)
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resume() })
+  window.addEventListener('offline', () => {
+    if (ui.account && state.autoSync && !ui.account.cert) {
+      live?.offline()
+      ui.error = '网络已断开，更改暂存本机，联网后会自动重试'
+      ui.connecting = false
+      render()
+      refreshAccount()
+    }
+  })
   window.addEventListener('online', resume)
+  window.setInterval(() => {
+    if (ui.error && ui.account && state.autoSync && (desktop || !document.hidden)) {
+      if (!live && ui.account.host) void resumeAccount()
+      else live?.kick(true)
+    }
+  },30000)
   window.setInterval(() => { if (state.session || previousDay !== new Date().toDateString()) update() }, 300)
 }
 async function boot() {
@@ -877,6 +915,7 @@ async function boot() {
     ui.account = null
     toast('账号与本机数据不符，已停止同步。请重新登录原账号')
   }
+  ui.connecting=!!ui.account && state.autoSync
   listen()
   render()
   update(clockNow(state), true)

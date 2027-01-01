@@ -49,12 +49,15 @@ export function checkPassword(password: string, confirm: string) {
   if (password.length < 10 || password.length > 128 || !password.trim()) throw Error('密码需要 10～128 个字符')
   if (password !== confirm) throw Error('两次输入的密码不同')
 }
-export async function secret(user: string, password: string, local = false) {
+export async function secret(user: string, password: string, local = false, address = service) {
   if (!globalThis.crypto?.subtle) throw Error('系统浏览器无法使用安全登录，请更新系统或 WebView 后重试')
   const enc = new TextEncoder()
+  // A self-hosted installation must not receive the same proof as the hosted service.
+  const domain = normalizeService(address)
+  const scope = local ? 'Countdown/lan/v1/' : domain === service ? 'Countdown/v1/' : 'Countdown/self/v1/' + domain
   const key = await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits'])
   const bytes = await crypto.subtle.deriveBits({
-    name:'PBKDF2', hash:'SHA-256', salt:enc.encode((local ? 'Countdown/lan/v1/' : 'Countdown/v1/')+normalizeUser(user)), iterations:600000
+    name:'PBKDF2', hash:'SHA-256', salt:enc.encode(scope+normalizeUser(user)), iterations:600000
   }, key, 256)
   return [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2,'0')).join('')
 }
@@ -72,7 +75,7 @@ export async function request<T>(call: (p: CloudArgs)=>Promise<CloudReply>, url:
   let data
   try { data = JSON.parse(response.body) }
   catch { throw Error(response.status === 403 ? '当前网络无法访问同步服务。请检查网络或使用自己的服务地址。' : '无法连接同步服务，请检查地址和网络') }
-  if (data?.error === 'expired') throw new Expired(messages.expired)
+  if (!open && response.status === 401 && data?.error === 'expired') throw new Expired(messages.expired)
   if (!data || data.error || response.status !== 200 || !seq(data.now))
     throw Error(Object.hasOwn(messages,data?.error) ? messages[data.error] : '连接同步服务失败，请检查地址或稍后重试')
   return data as T
@@ -125,6 +128,11 @@ export class Live {
   private get pending() { return !!this.link.pending || this.link.dirty.length > 0 }
   stop() {
     this.stopped = true
+    clearTimeout(this.watchTimer)
+    clearTimeout(this.sendTimer)
+  }
+  offline() {
+    this.online = false
     clearTimeout(this.watchTimer)
     clearTimeout(this.sendTimer)
   }
@@ -202,7 +210,7 @@ export class Live {
     const rev = c.rev, cursor = c.cursor
     const before = Date.now()
     const packet = await this.io.send({ op:'sync', rev, cursor, watch, mutation, records:outgoing })
-    if (!this.valid() || watch && !s.autoSync) return false
+    if (!this.valid() || (watch && !s.autoSync)) return false
     const received = Date.now()
     if (packet.uid !== c.uid || !seq(packet.rev) || !seq(packet.cursor) || !seq(packet.now) ||
         !seq(packet.elapsed) || typeof packet.more !== 'boolean' ||

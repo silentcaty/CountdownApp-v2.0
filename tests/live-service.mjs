@@ -1,7 +1,8 @@
 // Standalone integration check. Only touches a fresh, randomly named account and removes it on exit.
 import assert from 'node:assert/strict'
 import { pbkdf2Sync, randomBytes } from 'node:crypto'
-import { uuid } from '../web/src/data.ts'
+import { uuid, fresh, set } from '../web/src/data.ts'
+import { Live, attach, request } from '../web/src/cloud.ts'
 import { begin, pause, presets, inspect } from '../web/src/timer.ts'
 const origin = new URL(process.argv[2] || 'http://127.0.0.1:8793')
 if (!['localhost','127.0.0.1'].includes(origin.hostname) && origin.protocol !== 'https:') throw Error('HTTPS required')
@@ -50,6 +51,45 @@ try {
   await sync(mac,{rev:2,mutation:{base:2,id:uuid(),run:resumed}})
   assert.deepEqual((await sync(phone)).run,resumed)
   assert.equal((await sync(pc,{rev:1,mutation:{id:uuid(),base:1,run:null}})).conflict,true)
+  // Repeat with the exact sync state machine used by the production apps.
+  if (origin.protocol==='https:') {
+    const client=device=>{
+      const state=fresh()
+      attach(state,device.uid)
+      state.autoSync=false
+      const live=new Live(state,{
+        send:payload=>request(async args=>{
+          const reply=await fetch(new URL('api/v1',args.url),{
+            method:'POST',body:args.body,redirect:'error',signal:AbortSignal.timeout(22000),
+            headers:{'Content-Type':'application/json','X-Countdown-Session':device.token}
+          })
+          return {body:await reply.text(),status:reply.status}
+        },origin.href,payload),
+        received:()=>{},failed:e=>{throw e},visible:()=>true,
+      })
+      return live
+    }
+    const clients=[pc,phone,mac].map(client)
+    try {
+      const [a,b,c]=clients
+      await Promise.all(clients.map(l=>l.sync()))
+      for(const l of clients) assert.deepEqual(l.state.session,resumed)
+      b.state.session=pause(b.state.session,Date.now())
+      b.markClock()
+      set(b.state,'sound','bowl')
+      assert.ok(await b.sync())
+      await Promise.all([a.sync(),c.sync()])
+      assert.deepEqual(a.state.session,b.state.session)
+      assert.deepEqual(c.state.session,b.state.session)
+      assert.equal(c.state.library.records['s:sound'].value,'bowl')
+      c.state.session=null
+      c.markClock()
+      await c.sync()
+      await b.sync()
+      assert.equal(b.state.session,null)
+      console.log('Production client loop: resume, remote pause, sound and stop verified')
+    } finally { for(const l of clients) l.stop() }
+  }
   const peers=await send({op:'devices'},pc.token)
   assert.equal(peers.devices.length,3)
   await send({op:'revoke',device:phone.device},pc.token)

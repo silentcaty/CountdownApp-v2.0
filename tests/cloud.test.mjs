@@ -27,6 +27,8 @@ test('login normalization, validation and derivation agree across platforms', as
   assert.match(key,/^[a-f0-9]{64}$/)
   assert.equal(await secret('专注a',password),key)
   assert.notEqual(await secret('专注b',password),key)
+  assert.notEqual(await secret('专注a',password,true),key)
+  assert.notEqual(await secret('专注a',password,false,'https://host.invalid/'),key)
   assert.throws(()=>credential({uid:uuid(),user:'bad',device:uuid(),token:'0'.repeat(64)},'good',service))
   await assert.rejects(request(async()=>({status:403,body:'<html>blocked</html>'}),service,{op:'sync'}),/无法访问/)
   await assert.rejects(request(async()=>({status:401,body:'{"error":"expired"}'}),service,{op:'sync'}),Expired)
