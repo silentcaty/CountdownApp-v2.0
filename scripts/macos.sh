@@ -15,7 +15,8 @@ for arch in arm64 x86_64; do
     -framework AppKit -framework WebKit -framework Security macos/*.swift -o "build/Countdown-$arch"
 done
 lipo -create build/Countdown-arm64 build/Countdown-x86_64 -output "$app/Contents/MacOS/Countdown"
-lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/Countdown"
+lipo "$app/Contents/MacOS/Countdown" -verify_arch arm64 x86_64
+lipo -info "$app/Contents/MacOS/Countdown"
 codesign --force --sign "${COUNTDOWN_SIGN_IDENTITY:--}" --options runtime "$app"
 codesign --verify --strict --verbose=2 "$app"
 ditto -c -k --keepParent --sequesterRsrc "$app" dist/Countdown-macOS-universal.zip

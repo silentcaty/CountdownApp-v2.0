@@ -152,7 +152,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             case "read": result = try storage.read()
             case "store": try storage.save(args["data"] as! String)
             case "account":
-                if let login = try storage.credentials() { result = ["user": login["user"], "url": login["url"]] as Object }
+                if let login = try storage.credentials(), let user = login["user"] as? String, let url = login["url"] as? String {
+                    result = ["user": user, "url": url]
+                }
                 else { result = nil }
             case "login": try storage.login(args)
             case "logout": try storage.logout()
