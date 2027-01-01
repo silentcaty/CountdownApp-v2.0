@@ -11,7 +11,7 @@ import { choosePlan, curtain, dateString, desktop, editPlan, header, options, pl
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const main = $('#main'), dialog = $<HTMLDialogElement>('#dialog'), shade = $('#curtain')
 const media = matchMedia('(prefers-color-scheme: dark)')
-const ui: UI = { page: 'timer', syncing: false, account: null, error: '', immersive: false, days: 7, limit: 25 }
+const ui: UI = { page: 'timer', syncing: false, account: null, error: '', immersive: false, mini: false, days: 7, limit: 25 }
 let state: State
 let previousPhase = '', previousDay = '', full = false, dismissed = ''
 let backup: Library | undefined
@@ -55,6 +55,7 @@ function applyAppearance() {
   root.dataset.dark = dark ? 'yes' : 'no'
   root.classList.toggle('plain', !p.scene)
   root.classList.toggle('immersive', ui.immersive)
+  root.classList.toggle('mini', ui.mini)
   root.dataset.page = ui.page
   root.dataset.platform = platform
   $<HTMLMetaElement>('meta[name="theme-color"]').content = dark ? '#092630' : '#c0e9de'
@@ -79,6 +80,11 @@ function paint(view: Snapshot | null) {
     if (ui.page === 'timer') {
       if ($('#time').textContent !== text) $('#time').textContent = text
       $('#time').classList.toggle('long', text.length > 5)
+      if (ui.mini) {
+        $('#mini-progress').style.width = view.ratio * 100 + '%'
+        document.title = (run.paused ? '已暂停' : view.phase === 'done' ? '专注完成' : text) + ' · Countdown'
+        return
+      }
       const hint = view.phase === 'done' ? '实际专注 ' + duration(Math.floor(view.focus / 1000)) :
         run.paused ? '计时已暂停' :
           view.phase === 'finish' ? '本轮专注已完成' :
@@ -168,7 +174,7 @@ function update(now = Date.now(), silent = false) {
     }
     const rest = view.phase === 'break' || view.phase === 'finish'
     const finished = view.phase === 'done' && !old.startsWith('finish') && run.plan.finish === 0
-    if (rest && view.key !== dismissed && prefs().alerts !== 'quiet' && !run.paused) {
+    if (rest && view.key !== dismissed && prefs().alerts !== 'quiet' && !run.paused && (!ui.mini || prefs().alerts === 'screen')) {
       if (dialog.open) close()
       shade.innerHTML = curtain(view.phase)
       shade.hidden = false
@@ -410,9 +416,18 @@ async function action(a: string, v = '') {
       }
       return
     case 'immersive':
+      if (ui.mini) await action('mini')
       ui.immersive = !ui.immersive
       fullscreen()
       render()
+      return
+    case 'mini':
+      if (!desktop || !shade.hidden || dialog.open) return
+      ui.immersive = false
+      fullscreen()
+      ui.mini = !ui.mini
+      render()
+      await call('mini', { active: ui.mini })
       return
     case 'tray': await call('tray'); return
     case 'sound': showSound(); return
@@ -482,7 +497,7 @@ async function action(a: string, v = '') {
       modal('关于 Countdown', `<div class="account"><img width="62" alt="" src="assets/clock.svg">
         <strong>Countdown 3.0.0</strong><small>silentcaty · Windows / macOS / Android</small></div>
         <p>专注中穿插短休息，结束后可以再休息一会。统计按记录结束时的本地日期汇总，暂停与休息不计入专注时间。</p>
-        ${desktop ? '<p>空格开始或暂停，F 切换沉浸模式，Esc 退出弹窗或跳过休息。计时中关闭窗口会收至后台。</p>' : ''}
+        ${desktop ? '<p>空格开始或暂停，M 切换置顶迷你钟，F 切换沉浸模式，Esc 退出弹窗或跳过休息。计时中关闭窗口会收至后台。</p>' : ''}
         <p>默认仅保存在本机。启用同步后，数据由你选择的网盘服务存储。</p>
         <p>字体 Manrope · 图标 Lucide · 海岸插画 ImageGen</p>
         <button class="ghost wide" data-a="licenses">开源许可</button>`)
@@ -554,6 +569,7 @@ function listen() {
     if (dialog.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
     if (e.key === 'Escape') {
       if (!shade.hidden) window.command('skip')
+      else if (ui.mini) window.command('mini')
       else if (ui.immersive) window.command('immersive')
       else if (ui.page !== 'timer') void action('nav', 'timer')
     }
@@ -563,6 +579,7 @@ function listen() {
       window.command('toggle')
     }
     if (e.key.toLowerCase() === 'f') window.command('immersive')
+    if (e.key.toLowerCase() === 'm' && desktop) window.command('mini')
   })
   media.addEventListener('change', () => render())
   const resume = () => {

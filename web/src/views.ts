@@ -12,6 +12,7 @@ export interface UI {
   syncing: boolean
   error: string
   immersive: boolean
+  mini: boolean
   days: number
   limit: number
 }
@@ -39,6 +40,7 @@ export function header(s: State, ui: UI) {
       ['settings', 'Settings', '设置']] as [Page, Icon, string][]).map(([key, i, text]) =>
       `<button data-a="nav" data-val="${key}" ${ui.page === key ? 'aria-current="page"' : ''}>${icon(i, 18)}${text}</button>`).join('')}</nav>
     <div class="tools">
+      ${desktop && ui.page === 'timer' ? btn('mini', '置顶迷你钟 (M)', 'PictureInPicture2') : ''}
       ${btn('mute', p.muted ? '开启提示音' : '静音', p.muted ? 'VolumeX' : 'Volume2')}
       ${btn('theme', '切换明暗主题', document.documentElement.dataset.dark === 'yes' ? 'Sun' : 'Moon')}
       <button data-a="sync" class="cloud-btn ${ui.error ? 'warn' : ''}" aria-label="账号与同步">
@@ -69,6 +71,18 @@ export function timer(s: State, ui: UI, snap: Snapshot | null) {
   const action = !run ? '开始专注' : done ? '再来一次' : run.paused ? '继续专注' : '暂停'
   const tone: Icon = rest ? 'Coffee' : done ? 'CircleCheck' : run?.paused ? 'Pause' : run ? 'Focus' : planIcon(id)
   const status = done ? '专注完成' : run?.paused ? '已暂停' : rest ? snap?.phase === 'finish' ? '好好休息' : '短暂小憩' : '专注中'
+  if (ui.mini) {
+    return `<section class="mini-clock">
+      <div class="mini-left">
+        <div class="mini-status">${icon(tone, 15)}<span>${run ? status : esc(plan.name)}${task ? ' · ' + esc(task) : ''}</span></div>
+        <div id="time" class="digits" role="timer">${clock(snap?.remaining ?? plan.total * 1000)}</div>
+      </div>
+      ${btn(done ? 'repeat' : 'toggle', action, done ? 'RotateCcw' : run && !run.paused ? 'Pause' : 'Play', 'round mini-primary')}
+      ${rest ? btn('skip', '跳过休息', 'SkipForward') : ''}
+      ${btn('mini', '展开计时器 (M)', 'Expand')}
+      <i id="mini-progress"></i>
+    </section>`
+  }
   return `<div class="timer-page ${rest ? 'resting' : ''}">
     <section class="center-clock">
       <div class="dial">

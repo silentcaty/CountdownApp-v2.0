@@ -4,14 +4,14 @@ import { AlarmClock, ArrowLeft, Bell, BellOff, BookOpen, CalendarDays, ChartNoAx
   Hourglass, Info, Keyboard, Leaf, Lightbulb, Maximize, Minimize, Monitor, Moon, Music2, Pause, Pencil,
   Play, Plus, RefreshCw, RotateCcw, Settings2, Settings, ShieldCheck, SkipForward, SlidersHorizontal, Sparkles,
   Square, Sun, Sunrise, Target, Timer, Trash2, Upload, Volume1, Volume2, VolumeX, X, Zap, LockKeyhole,
-  ArrowDownToLine, TriangleAlert, Archive, CalendarCheck, ChartColumn, CirclePlus, Wind } from 'lucide'
+  ArrowDownToLine, TriangleAlert, Archive, CalendarCheck, ChartColumn, CirclePlus, Wind, PictureInPicture2 } from 'lucide'
 const icons = { AlarmClock, ArrowLeft, Bell, BellOff, BookOpen, CalendarDays, ChartNoAxesColumn,
   Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, CircleHelp, Clock3, Cloud, CloudCheck,
   CloudOff, CloudSync, Coffee, Download, Ellipsis, Eye, FileMusic, Flag, Expand, Focus, Headphones, History,
   Hourglass, Info, Keyboard, Leaf, Lightbulb, Maximize, Minimize, Monitor, Moon, Music2, Pause, Pencil,
   Play, Plus, RefreshCw, RotateCcw, Settings2, Settings, ShieldCheck, SkipForward, SlidersHorizontal, Sparkles,
   Square, Sun, Sunrise, Target, Timer, Trash2, Upload, Volume1, Volume2, VolumeX, X, Zap, LockKeyhole,
-  ArrowDownToLine, TriangleAlert, Archive, CalendarCheck, ChartColumn, CirclePlus, Wind }
+  ArrowDownToLine, TriangleAlert, Archive, CalendarCheck, ChartColumn, CirclePlus, Wind, PictureInPicture2 }
 export type Icon = keyof typeof icons
 export function icon(name: Icon, size = 20) {
   const fill = ['Play', 'Pause', 'Square', 'SkipForward'].includes(name) ? 'currentColor' : 'none'

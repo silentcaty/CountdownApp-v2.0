@@ -497,3 +497,17 @@ dialog::backdrop { background: rgba(6,38,40,.36); -webkit-backdrop-filter: blur(
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.mini header { display: none; }
+.mini #coast { background-position: center 39%; }
+.mini-clock {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  height: 100%; padding: 10px 16px 14px 21px; background: var(--glass); backdrop-filter: blur(8px);
+}
+.mini-left { min-width: 0; flex: 1; }
+.mini-status { display: flex; align-items: center; gap: 5px; color: var(--accent); font-size: 13px; font-weight: 600; }
+.mini-status span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-clock .digits { font-size: 43px; margin-top: 4px; }
+.mini-clock .digits.long { font-size: 33px; }
+.mini-clock .mini-primary { background: var(--button); color: var(--on); width: 44px; height: 44px; }
+#mini-progress { display: block; position: absolute; height: 4px; width: 100%; background: var(--accent); bottom: 0; left: 0; }

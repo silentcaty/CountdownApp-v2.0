@@ -75,6 +75,16 @@ public final class TimerService extends Service {
     }
     private Notification progress(String phase, long when) {
         String title = "focus".equals(phase) ? "专注中" : "finish".equals(phase) ? "专注完成 · 休息中" : "短暂小憩";
+        if ("focus".equals(phase) && when > 0) {
+            JSONArray events = config.optJSONArray("events");
+            for (int i = 0; events != null && i < events.length(); i++) {
+                JSONObject event = events.optJSONObject(i);
+                if (event != null && event.optLong("at") == when) {
+                    title += "break".equals(event.optString("phase")) ? " · 距下次小憩" : " · 距本轮结束";
+                    break;
+                }
+            }
+        }
         Notification.Builder builder = notification(PROGRESS).setOngoing(true).setOnlyAlertOnce(true)
             .setContentTitle(title).setContentText(config.optString("title", "Countdown"));
         if (when > 0) builder.setWhen(when).setUsesChronometer(true).setChronometerCountDown(true).setShowWhen(true);

@@ -13,6 +13,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     var previousFrame: NSRect?
     var previousStyle: NSWindow.StyleMask = []
     var previousVisibility = false
+    var compactFrame: NSRect?
+    var compactStyle: NSWindow.StyleMask = []
     var hold: NSObjectProtocol?
     var pulse: Timer?
     var lastTestStep = "launch"
@@ -101,6 +103,36 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         if let hold { ProcessInfo.processInfo.endActivity(hold) }
         pulse?.invalidate()
     }
+    func compact(_ enabled: Bool) {
+        if enabled == (compactFrame != nil) || previousFrame != nil { return }
+        if enabled {
+            if window.styleMask.contains(.fullScreen) {
+                window.toggleFullScreen(nil)
+                return
+            }
+            compactFrame = window.frame
+            compactStyle = window.styleMask
+            window.minSize = NSSize(width: 250, height: 80)
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.level = .floating
+            window.setContentSize(NSSize(width: 324, height: 104))
+            if let area = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+                window.setFrameTopLeftPoint(NSPoint(x: area.maxX - window.frame.width - 20, y: area.maxY - 20))
+            }
+        } else if let old = compactFrame {
+            window.level = .normal
+            window.styleMask = compactStyle
+            window.minSize = NSSize(width: 690, height: 550)
+            window.setFrame(old, display: true)
+            compactFrame = nil
+        }
+        window.makeFirstResponder(web)
+    }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        web.evaluateJavaScript("document.documentElement.classList.contains('mini')") { result, _ in
+            if result as? Bool == true { self.compact(true) }
+        }
+    }
     func fullscreen(_ enabled: Bool) {
         if enabled == (previousFrame != nil) { return }
         if enabled {
@@ -115,7 +147,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             show()
         } else if let rect = previousFrame {
             if !previousStyle.contains(.fullScreen) {
-                window.level = .normal
+                window.level = compactFrame == nil ? .normal : .floating
                 window.styleMask = previousStyle
                 window.setFrame(rect, display: true)
                 window.makeFirstResponder(web)
@@ -167,6 +199,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             case "export": result = try storage.export(args["data"] as! String)
             case "tray": window.orderOut(nil)
             case "screen": fullscreen(args["active"] as? Bool == true)
+            case "mini": compact(args["active"] as? Bool == true)
             case "timer":
                 let phase = args["phase"] as? String ?? "idle"
                 active = phase != "idle" && phase != "done"
@@ -212,6 +245,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
                     }
                     self.window.orderOut(nil)
                     self.show()
+                    self.compact(true)
+                    guard self.window.level == .floating else { self.fail("mini clock"); return }
+                    self.compact(false)
                     self.command("reset")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                         guard !self.active else { self.fail("reset"); return }

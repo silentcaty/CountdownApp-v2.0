@@ -1,0 +1,58 @@
+name: App checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, v3-development]
+    paths:
+      - 'android/**'
+      - 'windows/**'
+      - 'web/**'
+      - 'scripts/**'
+      - 'resources/**'
+      - 'licenses/**'
+      - 'tests/**'
+      - 'package*.json'
+      - '.github/workflows/checks.yml'
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:ui
+      - shell: pwsh
+        run: |
+          ./scripts/windows.ps1
+          $process = Start-Process -FilePath dist/countdown_app.exe -ArgumentList '--smoke-test' -PassThru -Wait -WindowStyle Hidden
+          if ($process.ExitCode) {
+            if (Test-Path windows-test-error.txt) { Get-Content windows-test-error.txt }
+            throw "Windows application smoke test failed"
+          }
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          node scripts/android.mjs --unsigned
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging build/android/unsigned.apk | head -n 10

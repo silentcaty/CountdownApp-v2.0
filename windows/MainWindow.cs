@@ -20,6 +20,10 @@ namespace Countdown {
         bool exit, active, screen, wasHidden, ready;
         Rectangle saved;
         FormWindowState savedState;
+        bool mini;
+        Rectangle previousBounds;
+        FormWindowState previousState;
+        Size previousMin;
         int elapsed;
         internal int Result;
 
@@ -148,6 +152,7 @@ namespace Countdown {
                     break;
                 case "tray": ToTray(); break;
                 case "screen": Fullscreen((bool)args["active"]); break;
+                case "mini": Compact((bool)args["active"]); break;
                 case "timer":
                     string phase = Storage.Get(args, "phase");
                     active = phase != "idle" && phase != "done";
@@ -175,6 +180,30 @@ namespace Countdown {
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             if (!Program.Testing) { Activate(); web.Focus(); }
         }
+        void Compact(bool value) {
+            if (mini == value || screen) return;
+            mini = value;
+            if (value) {
+                previousBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                previousState = WindowState;
+                previousMin = MinimumSize;
+                Rectangle area = Screen.FromControl(this).WorkingArea;
+                WindowState = FormWindowState.Normal;
+                MinimumSize = Size.Empty;
+                FormBorderStyle = FormBorderStyle.FixedToolWindow;
+                float scale;
+                using (Graphics g = CreateGraphics()) scale = g.DpiX / 96f;
+                ClientSize = new Size((int)(324 * scale), (int)(104 * scale));
+                Location = new Point(area.Right - Width - 24, area.Top + 24);
+            } else {
+                FormBorderStyle = FormBorderStyle.Sizable;
+                MinimumSize = previousMin;
+                Bounds = previousBounds;
+                WindowState = previousState;
+            }
+            if (!Program.Testing) TopMost = value;
+            web.Focus();
+        }
         void Fullscreen(bool value) {
             if (screen == value) return;
             screen = value;
@@ -188,8 +217,8 @@ namespace Countdown {
                 Bounds = monitor.Bounds;
                 if (!Program.Testing) { TopMost = true; Show(); Activate(); web.Focus(); }
             } else {
-                TopMost = false;
-                FormBorderStyle = FormBorderStyle.Sizable;
+                TopMost = mini && !Program.Testing;
+                FormBorderStyle = mini ? FormBorderStyle.FixedToolWindow : FormBorderStyle.Sizable;
                 Bounds = saved;
                 WindowState = savedState;
                 if (wasHidden) ToTray();
@@ -226,7 +255,16 @@ namespace Countdown {
                 await core.ExecuteScriptAsync("window.command('toggle')");
                 await Task.Delay(400);
                 if (!active || !Storage.Read().Contains("\"paused\":true")) throw new Exception("Timer or persistence failure");
+                await core.ExecuteScriptAsync("window.command('mini')");
+                await Task.Delay(500);
+                if (!mini || await core.ExecuteScriptAsync("!!document.querySelector('#mini-progress')") != "true")
+                    throw new Exception("Compact mode failure");
+                using (var file = File.Create("windows-mini.png"))
+                    await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
                 Fullscreen(true); Fullscreen(false);
+                await core.ExecuteScriptAsync("window.command('mini')");
+                await Task.Delay(400);
+                if (mini) throw new Exception("Failed to restore mini clock");
                 ToTray(); RestoreApp();
                 await core.ExecuteScriptAsync("window.command('reset')");
                 await Task.Delay(250);
