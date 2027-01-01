@@ -68,7 +68,7 @@ export function timer(s: State, ui: UI, snap: Snapshot | null) {
   const rest = snap?.phase === 'break' || snap?.phase === 'finish'
   const { today } = statistics(history(s), new Date())
   const task = run?.task ?? s.draft
-  const action = !run ? '开始专注' : done ? '再来一次' : run.paused ? '继续专注' : '暂停'
+  const action = !run ? '开始专注' : done ? '再来一次' : run.paused ? rest ? '继续休息' : '继续专注' : '暂停'
   const tone: Icon = rest ? 'Coffee' : done ? 'CircleCheck' : run?.paused ? 'Pause' : run ? 'Focus' : planIcon(id)
   const status = done ? '专注完成' : run?.paused ? '已暂停' : rest ? snap?.phase === 'finish' ? '好好休息' : '短暂小憩' : '专注中'
   if (ui.mini) {

@@ -14,6 +14,7 @@ const media = matchMedia('(prefers-color-scheme: dark)')
 const ui: UI = { page: 'timer', syncing: false, account: null, error: '', immersive: false, mini: false, days: 7, limit: 25 }
 let state: State
 let previousPhase = '', previousDay = '', full = false, dismissed = ''
+let suspendedDialog = false, resumeOnCancel = false
 let backup: Library | undefined
 let toastTimeout = 0, syncTimeout = 0
 let queue: Promise<unknown> = Promise.resolve()
@@ -113,9 +114,19 @@ function modal(title: string, body: string, name = '') {
 }
 function close() {
   if (dialog.open) dialog.close()
+  suspendedDialog = false
   dialog.innerHTML = ''
   dialog.dataset.name = ''
   if (sound.dataset.preview === 'yes') sound.pause()
+  if (resumeOnCancel) {
+    resumeOnCancel = false
+    if (state.session?.paused) {
+      state.session = pause(state.session, Date.now())
+      void save(false)
+      background()
+      render()
+    }
+  }
 }
 function confirmAction(title: string, explanation: string, action: string, label: string, value = '') {
   modal(title, `<p>${explanation}</p>
@@ -134,6 +145,10 @@ function hideCurtain() {
   document.body.classList.remove('break-visible')
   main.inert = $('#header').inert = false
   fullscreen()
+  if (suspendedDialog) {
+    suspendedDialog = false
+    dialog.showModal()
+  }
 }
 function selectSound() { return state.useCustom && state.custom ? 'custom' : prefs().sound }
 async function play(preview = false) {
@@ -174,8 +189,9 @@ function update(now = Date.now(), silent = false) {
     }
     const rest = view.phase === 'break' || view.phase === 'finish'
     const finished = view.phase === 'done' && !old.startsWith('finish') && run.plan.finish === 0
-    if (rest && view.key !== dismissed && prefs().alerts !== 'quiet' && !run.paused && (!ui.mini || prefs().alerts === 'screen')) {
-      if (dialog.open) close()
+    if (rest && view.key !== dismissed && prefs().alerts === 'screen' && !run.paused) {
+      // Leave the form and its typed values intact underneath a scheduled break.
+      if (dialog.open) { suspendedDialog = true; dialog.close() }
       shade.innerHTML = curtain(view.phase)
       shade.hidden = false
       main.inert = $('#header').inert = true
@@ -188,6 +204,7 @@ function update(now = Date.now(), silent = false) {
     }
     if (!silent && (rest || finished) && prefs().alerts !== 'quiet') {
       void play()
+      if (prefs().alerts === 'window') toast(rest ? '休息一下，放松肩膀、看看远处。' : '专注完成')
       if (desktop && (finished || prefs().alerts === 'window')) {
         void call('notify', { title: rest ? '休息一下' : '专注完成',
           message: rest ? '放松眼睛，看看远处。' : '这次专注已计入记录。' }).catch(report)
@@ -249,7 +266,7 @@ async function synchronize(interactive: boolean, login?: Login) {
   ui.syncing = true
   const button = $<HTMLButtonElement>('#connect button[type=submit]')
   if (button) { button.disabled = true; button.textContent = '连接中…' }
-  if (ui.account && dialog.dataset.name === 'account') accountDialog()
+  if (ui.account && dialog.open && dialog.dataset.name === 'account') accountDialog()
   $('#header').innerHTML = header(state, ui)
   try {
     const before = JSON.stringify(state.library)
@@ -271,7 +288,7 @@ async function synchronize(interactive: boolean, login?: Login) {
     ui.syncing = false
     if (button) { button.disabled = false; button.textContent = '连接并合并数据' }
     $('#header').innerHTML = header(state, ui)
-    if (ui.account && dialog.dataset.name === 'account') accountDialog()
+    if (ui.account && dialog.open && dialog.dataset.name === 'account') accountDialog()
   }
 }
 
@@ -386,12 +403,21 @@ async function action(a: string, v = '') {
     case 'stop':
       if (!run) return
       if (snap()?.completed) { reset(); return }
+      if (!run.paused) {
+        resumeOnCancel = true
+        state.session = pause(run, Date.now())
+        sound.pause()
+        render()
+        background()
+        void save(false)
+      }
       modal('提前结束专注？', `<p>已经专注 ${duration(Math.floor(snap()!.focus / 1000))}。提前结束的时长会计入今日专注，不计入完成次数。</p>
         <div class="actions"><button class="text-btn danger" data-a="discard">放弃记录</button>
           <button class="ghost" data-a="close">返回</button>
           <button class="primary" data-a="end">结束并保存</button></div>`)
       return
     case 'end': case 'discard':
+      resumeOnCancel = false
       if (run && a === 'end') {
         const item = entry(run, Date.now())
         if (item.focus > 0) write(state, 'h:' + run.id, item)
@@ -599,7 +625,10 @@ async function boot() {
     if (state.custom) { state.useCustom = true; toast('已从旧版本导入自定义提示音') }
   }
   if (!raw) await save(false)
-  ui.account = await call('account').catch(() => null)
+  ui.account = await call('account').catch(() => {
+    toast('暂时无法读取网盘凭据，请解锁系统凭据或重新连接')
+    return null
+  })
   listen()
   render()
   update(Date.now(), true)

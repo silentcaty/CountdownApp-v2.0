@@ -64,12 +64,15 @@ namespace Countdown {
             try {
                 string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini");
                 if (!File.Exists(file) || new FileInfo(file).Length > 65536) return "";
-                foreach (var line in File.ReadAllLines(file, Encoding.Default)) {
-                    int i = line.IndexOf('=');
-                    if (i < 0 || !line.Substring(0, i).Trim().Equals("custom_audio_path", StringComparison.OrdinalIgnoreCase)) continue;
-                    string path = line.Substring(i + 1).Trim().Replace('/', '\\');
-                    if (!Regex.IsMatch(path, @"^[A-Za-z]:\\") || new DriveInfo(path.Substring(0, 1)).DriveType != DriveType.Fixed) return "";
-                    if (File.Exists(path)) return Sound(path);
+                // Python v2 used the active Windows code page unless UTF-8 mode was enabled.
+                foreach (var encoding in new[] { Encoding.UTF8, Encoding.Default, Encoding.GetEncoding(936) }) {
+                    foreach (var line in File.ReadAllLines(file, encoding)) {
+                        int i = line.IndexOf('=');
+                        if (i < 0 || !line.Substring(0, i).Trim().Equals("custom_audio_path", StringComparison.OrdinalIgnoreCase)) continue;
+                        string path = line.Substring(i + 1).Trim().Replace('/', '\\');
+                        if (!Regex.IsMatch(path, @"^[A-Za-z]:\\") || new DriveInfo(path.Substring(0, 1)).DriveType != DriveType.Fixed) return "";
+                        if (File.Exists(path)) return Sound(path);
+                    }
                 }
             } catch (Exception) { /* A missing or damaged v2 preference should never block first run. */ }
             return "";

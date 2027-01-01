@@ -41,9 +41,9 @@ const isTime = (n: unknown) => integer(n, 0, 1e14)
 
 function validSetting(key: string, value: Value) {
   switch (key) {
-    case 'theme': return ['system', 'light', 'dark'].includes(String(value))
+    case 'theme': return typeof value === 'string' && ['system', 'light', 'dark'].includes(value)
     case 'scene': case 'muted': return typeof value === 'boolean'
-    case 'alerts': return ['screen', 'window', 'quiet'].includes(String(value))
+    case 'alerts': return typeof value === 'string' && ['screen', 'window', 'quiet'].includes(value)
     case 'sound': return typeof value === 'string' && /^[1-4]$/.test(value)
     case 'goal': return integer(value, 1, 1440)
     case 'volume': return integer(value, 0, 100)
@@ -70,7 +70,7 @@ export function validate(lib: Library): Library {
   if (!lib || lib.version !== 3 || !lib.records || typeof lib.records !== 'object' || Array.isArray(lib.records))
     throw new Error('无法识别数据，请选择 Countdown 3 的备份')
   for (const [key, cell] of Object.entries(lib.records)) {
-    if (!cell || !isTime(cell.at) || !idPattern.test(cell.by) || !valid(key, cell.value))
+    if (!cell || !isTime(cell.at) || typeof cell.by !== 'string' || !idPattern.test(cell.by) || !valid(key, cell.value))
       throw new Error('数据不完整或格式异常，原有记录没有更改')
   }
   if (new TextEncoder().encode(JSON.stringify(lib)).length > maxBytes)
