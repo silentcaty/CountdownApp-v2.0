@@ -14,8 +14,9 @@ interface BridgeApi {
   import: [undefined, string]
   tray: [undefined, boolean]
   screen: [{ active: boolean }, boolean]
+  appearance: [{ dark: boolean }, boolean]
   timer: [{ phase: string; paused: boolean; title: string; sound: string; volume: number;
-    events: { at: number; phase: string }[] }, boolean]
+    quiet: boolean; events: { at: number; phase: string }[] }, boolean]
   notify: [{ title: string; message: string }, boolean]
   ready: [undefined, boolean]
 }

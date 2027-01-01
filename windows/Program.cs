@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Forms;
 
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyTitle("Countdown")]
 [assembly: AssemblyDescription("Countdown 专注计时与休息提醒")]
 [assembly: AssemblyCompany("silentcaty")]

@@ -56,11 +56,10 @@ final class Storage {
         try data.write(to: url, atomically: true, encoding: .utf8)
         return true
     }
-    private let key: Object = [kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "io.github.silentcaty.countdown.webdav",
+    private lazy var key: Object = [kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: test ? "Countdown.test." + UUID().uuidString : "io.github.silentcaty.countdown.webdav",
         kSecAttrAccount as String: "WebDAV"]
     func credentials() throws -> Object? {
-        if test { return nil }
         var query = key
         query[kSecReturnData as String] = true
         var item: CFTypeRef?

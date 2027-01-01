@@ -27,6 +27,7 @@ jobs:
           node-version: 24
       - run: node --test tests/*.test.mjs
       - run: bash scripts/macos.sh
+      - run: bash tests/macos-dav.sh
       - run: dist/Countdown.app/Contents/MacOS/Countdown --smoke-test
       - uses: actions/upload-artifact@v7.0.2
         with:

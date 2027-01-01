@@ -50,6 +50,8 @@ function applyAppearance() {
   const p = prefs()
   const dark = p.theme === 'system' ? media.matches : p.theme === 'dark'
   const root = document.documentElement
+  if (platform === 'android' && root.dataset.dark !== (dark ? 'yes' : 'no'))
+    void call('appearance', { dark }).catch(report)
   root.dataset.dark = dark ? 'yes' : 'no'
   root.classList.toggle('plain', !p.scene)
   root.classList.toggle('immersive', ui.immersive)
@@ -147,7 +149,7 @@ function background() {
   const run = state.session, view = snap(), p = prefs()
   void call('timer', { phase: view?.phase ?? 'idle', paused: !!run?.paused,
     title: run?.task || run?.plan.name || 'Countdown', sound: selectSound(),
-    volume: p.muted || p.alerts === 'quiet' ? 0 : p.volume,
+    volume: p.muted || p.alerts === 'quiet' ? 0 : p.volume, quiet: p.alerts === 'quiet',
     events: run ? schedule(run, Date.now()) : [] }).catch(report)
 }
 function update(now = Date.now(), silent = false) {
@@ -488,6 +490,7 @@ async function action(a: string, v = '') {
     case 'licenses':
       modal('开源许可', `<pre class="legal">${esc(LEGAL)}</pre>`)
       return
+    case 'refresh-service': background(); return
     case 'tick': update(); return
     case 'back':
       if (dialog.open) close()

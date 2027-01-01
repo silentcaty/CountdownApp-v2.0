@@ -1,0 +1,18 @@
+Countdown for Android includes these libraries under the Apache License 2.0.
+
+OkHttp for Android 5.5.1 and Okio 3.18.1
+Copyright Square, Inc. and respective contributors
+https://github.com/square/okhttp
+https://github.com/square/okio
+
+Kotlin standard library 2.1.21
+Copyright JetBrains s.r.o. and Kotlin Programming Language contributors
+https://github.com/JetBrains/kotlin
+
+AndroidX annotation 1.10.0 and startup 1.2.0
+Copyright The Android Open Source Project
+https://developer.android.com/jetpack/androidx
+
+The Public Suffix List data bundled in OkHttp is provided by Mozilla and contributors under
+the Mozilla Public License 2.0, https://mozilla.org/MPL/2.0/
+Source data is available at https://publicsuffix.org/list/public_suffix_list.dat

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -61,7 +60,6 @@ namespace Countdown {
         async void Initialize(object sender, EventArgs e) {
             try {
                 pulse.Start();
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)0;
                 CoreWebView2Environment.SetLoaderDllFolderPath(Program.Runtime);
                 string flags = "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling";
                 if (Program.Testing) flags += " --mute-audio";
