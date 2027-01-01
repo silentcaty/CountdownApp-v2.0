@@ -10,6 +10,12 @@ cp macos/Info.plist "$app/Contents/"
 plutil -lint "$app/Contents/Info.plist"
 cp -R build/web "$app/Contents/Resources/"
 iconutil -c icns build/Countdown.iconset -o "$app/Contents/Resources/Countdown.icns"
+for arch in arm64 amd64; do
+  CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go -C lan build -trimpath -buildvcs=false -ldflags '-s -w' -o "../build/Local-$arch" .
+done
+lipo -create build/Local-arm64 build/Local-amd64 -output "$app/Contents/MacOS/CountdownLocal"
+lipo "$app/Contents/MacOS/CountdownLocal" -verify_arch arm64 x86_64
+codesign --force --sign "${COUNTDOWN_SIGN_IDENTITY:--}" --options runtime "$app/Contents/MacOS/CountdownLocal"
 for arch in arm64 x86_64; do
   xcrun swiftc -swift-version 5 -target "$arch-apple-macosx13.0" -O -whole-module-optimization \
     -framework AppKit -framework WebKit -framework Security macos/*.swift -o "build/Countdown-$arch"

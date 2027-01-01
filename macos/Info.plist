@@ -13,6 +13,7 @@
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>NSLocalNetworkUsageDescription</key><string>在你开启局域网同步后，与同一 Wi-Fi 上的 Countdown 设备共享计时和记录。</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>

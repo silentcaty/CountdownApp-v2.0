@@ -132,7 +132,8 @@ namespace Countdown {
                 case "legacy": return Storage.Legacy();
                 case "account": return Storage.Account();
                 case "login": Storage.Login(args); break;
-                case "logout": Storage.Logout(); break;
+                case "logout": Storage.Logout(); LocalService.Stop(); break;
+                case "lan": return await LocalService.Control(args);
                 case "cloud": return await Storage.Cloud(args);
                 case "audio": return Storage.GetAudio();
                 case "pickSound": case "import":
@@ -234,10 +235,45 @@ namespace Countdown {
             base.OnFormClosing(e);
         }
         protected override void Dispose(bool disposing) {
-            if (disposing) { pulse.Dispose(); tray.Visible = false; tray.Dispose(); }
+            if (disposing) { LocalService.Stop(); pulse.Dispose(); tray.Visible = false; tray.Dispose(); }
             base.Dispose(disposing);
         }
 
+        async Task VerifyPage(string expression, string step) {
+            for (int i=0; i<60; i++) {
+                if (await web.CoreWebView2.ExecuteScriptAsync("!!(" + expression + ")") == "true") return;
+                await Task.Delay(120);
+            }
+            string error = await web.CoreWebView2.ExecuteScriptAsync("document.querySelector('#error')?.textContent");
+            throw new Exception("Account self-test " + step + " " + error);
+        }
+        async Task VerifyLocal() {
+            // The diagnostic profile can only create loopback listeners. Credentials and
+            // account files belong to its unique temporary directory.
+            elapsed = 0;
+            var core = web.CoreWebView2;
+            string pass = Guid.NewGuid().ToString("N");
+            await VerifyPage("crypto.subtle", "secure login unavailable");
+            await core.ExecuteScriptAsync("window.command('sync')");
+            await VerifyPage("document.querySelector('[data-a=lan]')", "login");
+            await core.ExecuteScriptAsync("window.command('lan')");
+            await VerifyPage("document.querySelector('#host-lan')","network selection");
+            await core.ExecuteScriptAsync("document.querySelector('#host-lan').requestSubmit()");
+            await VerifyPage("document.querySelector('#connect [name=confirm]')", "registration");
+            await core.ExecuteScriptAsync("(()=>{const f=document.querySelector('#connect');" +
+                "f.elements.user.value='countdown_test';f.elements.password.value=f.elements.confirm.value='" + pass + "';f.requestSubmit()})()");
+            await VerifyPage("document.querySelector('#rescue')","enrollment");
+            await core.ExecuteScriptAsync("window.command('saved-code');window.command('sync');window.command('sync-now')");
+            await VerifyPage("document.querySelector('[data-a=sync-now]:enabled') && !document.querySelector('#live-status.warn')","authenticated sync");
+            if (Storage.Read().Contains(pass)) throw new Exception("Password leaked into state");
+            await core.ExecuteScriptAsync("window.command('close')");
+            await core.ExecuteScriptAsync("window.command('sync');document.querySelector('[data-a=auth][data-val=delete]').click()");
+            await VerifyPage("document.querySelector('#connect[data-mode=delete]')","account settings");
+            await core.ExecuteScriptAsync("(()=>{const f=document.querySelector('#connect');f.elements.password.value='" + pass + "';f.requestSubmit()})()");
+            await VerifyPage("!document.querySelector('dialog[open]')","account deletion");
+            await Task.Delay(300);
+            if (Storage.Account()!=null) throw new Exception("Session was not removed");
+        }
         async void SmokeTest() {
             try {
                 await Task.Delay(850);
@@ -269,6 +305,7 @@ namespace Countdown {
                 await core.ExecuteScriptAsync("window.command('reset')");
                 await Task.Delay(250);
                 if (active) throw new Exception("Timer did not reset");
+                await VerifyLocal();
                 Result = 0; exit = true; Close();
             } catch (Exception e) { Fail(e); }
         }

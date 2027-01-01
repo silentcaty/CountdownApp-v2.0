@@ -12,7 +12,7 @@ await copyFile('node_modules/@fontsource-variable/manrope/files/manrope-latin-wg
 for (const file of ['index.html', 'style.css']) await copyFile('web/' + file, web + '/' + file)
 await build({ entryPoints: ['web/src/app.ts'], bundle: true, minify: true, target: ['safari16', 'chrome105'],
   outfile: web + '/app.js', legalComments: 'inline', charset: 'utf8',
-  define: { LEGAL: JSON.stringify((await Promise.all(['Manrope', 'Lucide', 'WebView2', 'Android', 'Kenney', 'Apache-2.0'].map(async name =>
+  define: { LEGAL: JSON.stringify((await Promise.all(['Manrope', 'Lucide', 'WebView2', 'Android', 'Kenney', 'Go', 'Apache-2.0'].map(async name =>
     name + '\n\n' + await readFile('licenses/' + name + '.txt', 'utf8')))).join('\n\n')) } })
 
 // The second original WAV uses IEEE float. Standard PCM also works with Android MediaPlayer.

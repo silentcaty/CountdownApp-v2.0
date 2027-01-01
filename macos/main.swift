@@ -3,6 +3,7 @@ import WebKit
 
 final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     let testing = CommandLine.arguments.contains("--smoke-test")
+    let localService = LocalService()
     lazy var storage = Storage(test: testing)
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     var window: NSWindow!
@@ -100,6 +101,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         return true
     }
     func applicationWillTerminate(_ notification: Notification) {
+        localService.stop()
         if let hold { ProcessInfo.processInfo.endActivity(hold) }
         pulse?.invalidate()
     }
@@ -185,14 +187,23 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             case "store": try storage.save(args["data"] as! String)
             case "account":
                 if let login = try storage.credentials(), let user = login["user"] as? String, let url = login["url"] as? String {
-                    result = ["user": user, "url": url, "uid": login["uid"] as? String ?? "", "device": login["device"] as? String ?? ""]
+                    result = ["user": user, "url": url, "uid": login["uid"] as? String ?? "", "device": login["device"] as? String ?? "",
+                              "host": login["host"] as? String ?? "", "cert": login["cert"] as? String ?? ""]
                 }
                 else { result = nil }
             case "login": try storage.login(args)
-            case "logout": try storage.logout()
+            case "logout": try storage.logout(); localService.stop()
+            case "lan":
+                localService.perform(name, args, auth: nil, directory: storage.file("Local"), testing: testing, reply: reply)
+                return
             case "cloud":
                 let auth: Object? = args["open"] as? Bool == true ? nil : try storage.credentials()
-                try CountdownService().request(args, auth: auth, reply: reply)
+                if let auth, auth["device"] as? String != args["device"] as? String {
+                    throw Problem("请重新登录账号")
+                }
+                if !((auth ?? args)["cert"] as? String ?? "").isEmpty {
+                    localService.perform(name, args, auth: auth, directory: storage.file("Local"), testing: testing, reply: reply)
+                } else { try CountdownService().request(args, auth: auth, reply: reply) }
                 return
             case "pickSound", "import": result = try storage.pick(audio: name == "pickSound")
             case "audio": result = try storage.sound()

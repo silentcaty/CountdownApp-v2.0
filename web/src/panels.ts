@@ -1,3 +1,4 @@
+import type { Peer } from './local.ts'
 import { icon, esc } from './icons.ts'
 import { platform } from './bridge.ts'
 import { dateString, timeString, toggle, type UI } from './views.ts'
@@ -12,11 +13,14 @@ export const headings = { ...labels, login:'Countdown 账号', register:'Countdo
 const password = (label: string, key: string, fresh = false) =>
   `<label class="field">${label}<input type="password" name="${key}" maxlength="128" required
     autocomplete="${fresh ? 'new-password' : 'current-password'}" placeholder="${fresh ? '至少 10 个字符' : '输入当前密码'}"></label>`
-export function authForm(mode: Mode, user = '', url = service) {
+export function authForm(mode: Mode, user = '', url = service, peer?: Peer) {
   const isNew = mode === 'register' || mode === 'recover'
   const signed = mode === 'password' || mode === 'delete'
   const tabs = mode === 'register' || mode === 'login'
-  return `${tabs ? `<div class="signin-intro"><div class="symbol">${icon('CloudSync',24)}</div>
+  return `${tabs && peer ? `<div class="signin-intro"><div class="symbol">${icon('Monitor',22)}</div>
+    <div><strong>${peer.host ? mode==='register' ? '创建局域网账号' : '登录本机账号' : '登录局域网账号'}</strong>
+      <small>主机 · ${esc(peer.host || new URL(peer.url).hostname)}</small></div></div>` :
+    tabs ? `<div class="signin-intro"><div class="symbol">${icon('CloudSync',24)}</div>
       <div><strong>在另一台设备接着计时</strong><small>电脑开始，手机也能暂停和继续</small></div></div>
     <div class="signin-tabs">${['login','register'].map(m=>`<button data-a="auth" data-val="${m}"
       aria-pressed="${mode === m}">${m === 'login' ? '登录' : '注册'}</button>`).join('')}</div>` : ''}
@@ -31,15 +35,20 @@ export function authForm(mode: Mode, user = '', url = service) {
       ${password(mode === 'recover' ? '新密码' : mode === 'password' || mode === 'delete' ? '当前密码' : '密码','password',isNew)}
       ${mode === 'password' ? password('新密码','next',true) : ''}
       ${isNew || mode === 'password' ? password('确认密码','confirm',true) : ''}
-      ${!signed ? `<div class="auth-links">
+      ${!signed && !peer ? `<div class="auth-links">
         <details ${url !== service ? 'open' : ''}><summary>同步服务</summary>
           <label class="field">服务地址<input name="url" type="url" autocomplete="off" autocapitalize="none"
           value="${esc(url)}" spellcheck="false" placeholder="默认 Countdown 服务"></label>
           <p>默认无需配置。只使用你信任的服务器，同一账号的设备请填写相同地址。</p></details>
         ${mode === 'login' ? '<button type="button" class="text-btn" data-a="auth" data-val="recover">忘记密码</button>' : ''}</div>
-        <p class="auth-note">登录后会合并本机方案、记录、偏好与任务名，同步同一个计时。服务端可读取这些数据。自定义音频仅保存在本机。</p>` : ''}
+                <p class="auth-note">登录后会合并本机方案、记录、偏好与任务名，共享同一个计时。服务端可读取这些数据。自定义音频仅保存在本机。</p>` : ''}
+      ${peer ? `<p class="auth-note">登录后本机数据和计时将与主机合并。请使用专门的局域网密码。${peer.host ? '每台主机可创建一个账号。' : '请在电脑上注册账号或找回密码。'}</p>` : ''}
       <button type="submit" class="primary wide ${mode === 'delete' ? 'destructive' : ''}" ${platform === 'web' ? 'disabled' : ''}>
         ${platform === 'web' ? '请在安装版中登录' : labels[mode]}</button>
+      ${tabs && platform !== 'web' ? peer ?
+        `<div class="local-actions"><button type="button" class="text-btn" data-a="internet">返回在线账号</button>
+        ${peer.host && mode === 'login' ? '<button type="button" class="text-btn" data-a="auth" data-val="recover">忘记密码</button>' : ''}</div>` :
+        `<button data-a="lan" class="text-btn wide" type="button">${icon('Monitor',16)}使用局域网同步</button>` : ''}
       ${tabs ? '' : `<button type="button" class="text-btn wide" data-a="sync">返回${signed ? '账号管理' : '登录'}</button>`}
     </form>`
 }
@@ -64,9 +73,10 @@ export function profilePanel(s: State, ui: UI) {
     <button class="ghost wide" data-a="sync-now" ${ui.syncing ? 'disabled' : ''}>${icon('RefreshCw',16)}立即同步</button>
     <button class="ghost wide" data-a="devices">${icon('Monitor',16)}登录设备</button></div>
     <div class="user-settings">
+      ${a.cert ? `<button data-a="pair-info">查看配对信息${icon('ChevronRight',16)}</button>` : ''}
       <button data-a="auth" data-val="password">修改密码${icon('ChevronRight',16)}</button>
       <button data-a="auth" data-val="delete">删除账号${icon('ChevronRight',16)}</button>
-    </div><small class="account-origin">${esc(a.url === service ? 'Countdown 账号服务' : a.url)}</small>
+    </div><small class="account-origin">${esc(a.host ? '本机提供局域网同步 · ' + a.host : a.cert ? '局域网 · ' + new URL(a.url).hostname : a.url === service ? 'Countdown 账号服务' : a.url)}</small>
     <button class="text-btn wide" data-a="disconnect">退出登录</button>`
 }
 export function devicesPanel(list: Device[], current: string) {

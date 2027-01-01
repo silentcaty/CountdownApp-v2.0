@@ -2,6 +2,9 @@
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path .).Path
 if (!(Test-Path -LiteralPath 'build/web/app.js')) { throw 'Run npm run build first.' }
+$env:CGO_ENABLED = '0'
+go -C lan build -trimpath -buildvcs=false -ldflags '-s -w' -o ..\build\CountdownLocal.exe .
+if ($LASTEXITCODE) { throw 'Local service build failed. Install Go 1.24 or later.' }
 $version = '1.0.4402.50'
 $sdk = $env:COUNTDOWN_WEBVIEW2
 if (!$sdk) {
@@ -28,7 +31,7 @@ try {
         $name = $file.FullName.Substring((Join-Path $root 'build').Length + 1).Replace('\','/')
         [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $name) | Out-Null
     }
-    foreach ($file in @("$lib/$wv.Core.dll","$lib/$wv.WinForms.dll","$sdk/runtimes/win-x64/native/WebView2Loader.dll")) {
+    foreach ($file in @("$root/build/CountdownLocal.exe","$lib/$wv.Core.dll","$lib/$wv.WinForms.dll","$sdk/runtimes/win-x64/native/WebView2Loader.dll")) {
         [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, [IO.Path]::GetFileName($file)) | Out-Null
     }
 } finally { $zip.Dispose(); $stream.Dispose() }
@@ -38,6 +41,6 @@ $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     /win32icon:build/clock.ico /win32manifest:windows/app.manifest /resource:build/windows.zip,payload `
     /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /reference:System.IO.Compression.dll `
     /reference:System.Drawing.dll /reference:System.Security.dll /reference:System.Net.Http.dll `
-    "/reference:$lib/$wv.Core.dll" "/reference:$lib/$wv.WinForms.dll" /utf8output windows\Program.cs windows\MainWindow.cs windows\Storage.cs
+    "/reference:$lib/$wv.Core.dll" "/reference:$lib/$wv.WinForms.dll" /utf8output windows\Program.cs windows\MainWindow.cs windows\Storage.cs windows\LocalService.cs
 if ($LASTEXITCODE) { throw 'C# compilation failed.' }
 Get-Item dist/countdown_app.exe | Select-Object Name,Length

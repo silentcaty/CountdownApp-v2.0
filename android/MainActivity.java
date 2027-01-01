@@ -100,9 +100,9 @@ public final class MainActivity extends Activity {
                 int id = message.getInt("id");
                 String action = message.getString("action");
                 JSONObject args = message.getJSONObject("args");
-                if ("cloud".equals(action)) {
+                if ("cloud".equals(action) || "lan".equals(action)) {
                     net.execute(() -> {
-                        try { reply(id, storage.cloud(args), null); }
+                        try { reply(id, "lan".equals(action) ? LocalService.probe(args) : storage.cloud(args), null); }
                         catch (Exception e) { reply(id, null, "同步服务暂时无法连接，修改已保存在本机"); }
                     });
                 } else if ("timer".equals(action) || "screen".equals(action) || "ready".equals(action) || "appearance".equals(action) ||

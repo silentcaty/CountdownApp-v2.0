@@ -585,3 +585,16 @@ dialog .row .switch { flex-shrink: 0; }
   .cue-grid { grid-template-columns: minmax(0,1fr); }
   .cue button:last-child { flex-basis: 46px; }
 }
+
+.local-card { border: 1px solid var(--line); border-radius: 18px; padding: 16px; margin-bottom: 14px; }
+.local-card h3 { display: flex; gap: 9px; font-size: 16px; color: var(--accent); margin-bottom: 13px; }
+.local-card p { font-size: 12px; }
+.local-card .field { margin-bottom: 7px; }
+.local-card .wide { margin-top: 11px !important; }
+.fingerprint {
+  font: 600 15px/1.7 ui-monospace,monospace; letter-spacing: 1px; text-align: center;
+  padding: 14px 0; margin: 14px 0 18px; color: var(--accent); background: var(--soft);
+  border-radius: 14px; -webkit-user-select: text; user-select: text;
+}
+.local-actions { display: flex; justify-content: space-between; }
+#connect [data-a=lan] { margin-top: 8px; font-size: 13px; min-height: 32px; }

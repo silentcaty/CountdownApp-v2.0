@@ -1,5 +1,9 @@
 import type { Profile, Credential, CloudArgs, CloudReply } from './cloud.ts'
 
+export interface LanResult {
+  cert?: string; ip?: string; registered?: boolean
+  interfaces?: {ip:string;name:string}[]
+}
 interface BridgeApi {
   read: [undefined, string]
   store: [{ data: string }, boolean]
@@ -7,6 +11,7 @@ interface BridgeApi {
   login: [Credential, boolean]
   logout: [undefined, boolean]
   cloud: [CloudArgs, CloudReply]
+  lan: [{op:'interfaces'|'start'|'stop'|'probe';ip?:string;url?:string}, LanResult]
   pickSound: [undefined, string]
   audio: [undefined, string]
   legacy: [undefined, string]
@@ -97,7 +102,7 @@ function browser(action: string, params: unknown): unknown {
       input.click()
     })
     case 'audio': return localStorage.getItem('audio') || ''
-    case 'cloud': case 'login': throw new Error('请在安装版中登录 Countdown 账号')
+    case 'lan': case 'cloud': case 'login': throw new Error('请在安装版中登录 Countdown 账号')
     default: return true
   }
 }

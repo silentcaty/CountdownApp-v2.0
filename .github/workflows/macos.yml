@@ -6,6 +6,7 @@ on:
     paths:
       - 'macos/**'
       - 'web/**'
+      - 'lan/**'
       - 'resources/**'
       - 'licenses/**'
       - 'package*.json'
@@ -25,8 +26,14 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - run: go -C lan vet ./...
       - run: node --test tests/*.test.mjs
       - run: bash scripts/macos.sh
+      - run: node tests/lan.mjs dist/Countdown.app/Contents/MacOS/CountdownLocal
       - run: bash tests/macos-gateway.sh
       - run: dist/Countdown.app/Contents/MacOS/Countdown --smoke-test
       - uses: actions/upload-artifact@v7.0.2

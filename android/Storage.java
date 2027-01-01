@@ -23,6 +23,7 @@ final class Storage {
     private static final String KEY = "countdown.webdav";
     private final Context context;
     private OkHttpClient client;
+    private final LocalService local = new LocalService();
     private synchronized OkHttpClient http() {
         if (client == null) {
             OkHttp.INSTANCE.initialize(context);
@@ -132,7 +133,8 @@ final class Storage {
         JSONObject auth = credentials();
         if (auth == null) return null;
         return new JSONObject().put("user", auth.getString("user")).put("url", auth.getString("url"))
-            .put("uid", auth.optString("uid")).put("device", auth.optString("device"));
+            .put("uid", auth.optString("uid")).put("device", auth.optString("device"))
+            .put("cert", auth.optString("cert"));
     }
     void logout() throws Exception {
         file("webdav.bin").delete();
@@ -152,13 +154,16 @@ final class Storage {
         boolean open = args.getBoolean("open");
         String url = args.getString("url");
         JSONObject auth = open ? args : credentials();
-        if (!open && (auth == null || !url.equals(auth.optString("url")) || !auth.optString("uid").matches("[a-f0-9]{32}")))
+        if (!open && (auth == null || !url.equals(auth.optString("url")) ||
+                !auth.optString("device").equals(args.optString("device")) || !auth.optString("uid").matches("[a-f0-9]{32}")))
             throw new IOException("请重新登录账号");
         String target = endpoint(auth).resolve("api/v1").toASCIIString();
         Request.Builder builder = new Request.Builder().url(target).header("User-Agent", "Countdown/3.1");
         if (!open) builder.header("X-Countdown-Session", auth.getString("password"));
         RequestBody body = RequestBody.create(args.getString("body"), MediaType.get("application/json; charset=utf-8"));
-        try (Response res = http().newCall(builder.post(body).build()).execute()) {
+        String cert = auth.optString("cert");
+        OkHttpClient transport = cert.isEmpty() ? http() : local.client(http(),url,cert);
+        try (Response res = transport.newCall(builder.post(body).build()).execute()) {
             String text = res.body() == null ? "" : new String(bytes(res.body().byteStream()), StandardCharsets.UTF_8);
             return new JSONObject().put("status", res.code()).put("body", text);
         }

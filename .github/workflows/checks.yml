@@ -7,6 +7,7 @@ on:
       - 'android/**'
       - 'windows/**'
       - 'web/**'
+      - 'lan/**'
       - 'scripts/**'
       - 'resources/**'
       - 'licenses/**'
@@ -27,6 +28,11 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - run: go -C lan vet ./...
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
@@ -35,6 +41,8 @@ jobs:
       - shell: pwsh
         run: |
           ./scripts/windows.ps1
+          node tests/lan.mjs
+          if ($LASTEXITCODE) { throw 'Local sync checks failed' }
           $process = Start-Process -FilePath dist/countdown_app.exe -ArgumentList '--smoke-test' -PassThru -Wait -WindowStyle Hidden
           if ($process.ExitCode) {
             if (Test-Path windows-test-error.txt) { Get-Content windows-test-error.txt }

@@ -2,9 +2,9 @@ import { merge, validate, uuid, type State, type Library } from './data.ts'
 import { validSession, integer, inspect, type Session } from './timer.ts'
 
 export const service = 'https://silentcaty-countdown.zshi6092.chatgpt.site/'
-export interface Profile { user: string; url: string; uid?: string; device?: string }
+export interface Profile { user: string; url: string; uid?: string; device?: string; cert?: string; host?: string }
 export interface Credential extends Profile { uid: string; device: string; password: string }
-export interface CloudArgs { url: string; open: boolean; body: string }
+export interface CloudArgs { url: string; open: boolean; body: string; cert?: string; device?: string }
 export interface CloudReply { status: number; body: string }
 export interface Link {
   uid: string
@@ -49,18 +49,19 @@ export function checkPassword(password: string, confirm: string) {
   if (password.length < 10 || password.length > 128 || !password.trim()) throw Error('密码需要 10～128 个字符')
   if (password !== confirm) throw Error('两次输入的密码不同')
 }
-export async function secret(user: string, password: string) {
+export async function secret(user: string, password: string, local = false) {
   if (!globalThis.crypto?.subtle) throw Error('系统浏览器无法使用安全登录，请更新系统或 WebView 后重试')
   const enc = new TextEncoder()
   const key = await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits'])
   const bytes = await crypto.subtle.deriveBits({
-    name:'PBKDF2', hash:'SHA-256', salt:enc.encode('Countdown/v1/'+normalizeUser(user)), iterations:600000
+    name:'PBKDF2', hash:'SHA-256', salt:enc.encode((local ? 'Countdown/lan/v1/' : 'Countdown/v1/')+normalizeUser(user)), iterations:600000
   }, key, 256)
   return [...new Uint8Array(bytes)].map(n => n.toString(16).padStart(2,'0')).join('')
 }
 const messages: Record<string,string> = {
   slow:'操作次数过多，请稍后再试', credentials:'账号或密码不正确', name_taken:'这个账号已被注册，请直接登录或换一个账号',
   recovery:'账号或恢复码不正确，恢复码只能使用一次', same_password:'请使用不同的新密码',
+  host_only:'请在开设局域网服务的电脑上注册或重设密码',host_exists:'这台电脑已有一个局域网账号，请直接登录',
   expired:'此设备已退出登录，请重新登录', invalid:'请求无效，请检查账号信息并更新应用',
   records:'部分记录无法同步，请先导出备份', size:'数据超出单次传输限制', unavailable:'同步服务暂时不可用，请稍后再试',
 }

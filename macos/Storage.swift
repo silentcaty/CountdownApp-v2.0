@@ -58,7 +58,8 @@ final class Storage {
     }
     private lazy var key: Object = [kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: test ? "Countdown.test." + UUID().uuidString : "io.github.silentcaty.countdown.webdav",
-        kSecAttrAccount as String: "CountdownService"]
+        // Keep the 3.0 keychain lookup so the UI can retire the old credential.
+        kSecAttrAccount as String: "WebDAV"]
     func credentials() throws -> Object? {
         var query = key
         query[kSecReturnData as String] = true

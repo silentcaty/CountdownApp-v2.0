@@ -5,6 +5,7 @@ import { begin, clock, duration, entry, inspect, issue, pause, presets, schedule
   type Plan, type Snapshot } from './timer.ts'
 import { Live, Expired, attach, checkPassword, clockNow, credential, normalizeService, normalizeUser, request, secret,
   type LoginResult, type Packet, type Device, type Event as SyncEvent } from './cloud.ts'
+import { localDialog, localURL, privateService, pairing, peer, type Peer } from './local.ts'
 import { cueFile, isCue } from './sounds.ts'
 import { authForm, devicesPanel, headings, hostName, profilePanel, rescuePanel, soundsPanel, type Mode } from './panels.ts'
 import { btn, esc, icon } from './icons.ts'
@@ -22,6 +23,7 @@ let backup: Library | undefined
 let toastTimeout = 0, playSequence = 0
 let live: Live | undefined
 let authenticating = false
+let selectedPeer: Peer | undefined
 let queue: Promise<unknown> = Promise.resolve()
 const sound = new Audio()
 const message = (e: unknown) => e instanceof Error ? e.message : '操作失败，请重试'
@@ -118,6 +120,7 @@ function modal(title: string, body: string, name = '') {
 }
 function close(force = false) {
   if (!force && (authenticating || dialog.dataset.name === 'rescue')) return
+  if (selectedPeer) void cancelPeer().catch(report)
   if (dialog.open) dialog.close()
   suspendedDialog = false
   dialog.innerHTML = ''
@@ -269,6 +272,57 @@ function reset() {
   render()
   changedClock()
 }
+async function chooseLocal(form: HTMLFormElement, data: FormData) {
+  if (authenticating || ui.account) return
+  const ip=String(data.get('ip')||'')
+  const url=privateService(ip)
+  const button=form.querySelector<HTMLButtonElement>('[type=submit]')!
+  const label=button.textContent
+  authenticating=true
+  button.disabled=true
+  button.textContent='正在连接…'
+  $('#error').hidden=true
+  try {
+    if (form.id==='host-lan') {
+      const host=await call('lan',{op:'start',ip})
+      selectedPeer=peer(host,localURL,ip)
+      accountDialog(host.registered ? 'login' : 'register')
+    } else {
+      const info=await call('lan',{op:'probe',url})
+      selectedPeer=peer(info,url)
+      modal('核对设备指纹',await pairing(selectedPeer,true),'pair')
+    }
+  } finally {
+    authenticating=false
+    button.disabled=false
+    button.textContent=label
+  }
+}
+async function cancelPeer() {
+  const host=selectedPeer?.host
+  selectedPeer=undefined
+  if (host && !ui.account) await call('lan',{op:'stop'})
+}
+async function resumeAccount() {
+  const a=ui.account
+  if (a?.host) {
+    try {
+      const info=await call('lan',{op:'start',ip:a.host})
+      if (ui.account!==a) return
+      if (info.cert!==a.cert) {
+        await call('lan',{op:'stop'})
+        throw Error('本机证书已更新，请退出登录并重新配对')
+      }
+    } catch(e) {
+      if (ui.account===a) {
+        ui.error=message(e)
+        refreshAccount()
+      }
+      return
+    }
+  }
+  if (a===ui.account) connectLive()
+}
 function accountDialog(mode: Mode = 'login') {
   if (ui.account && mode !== 'delete' && mode !== 'password') {
     modal('账号与同步',profilePanel(state,ui),'account')
@@ -277,7 +331,7 @@ function accountDialog(mode: Mode = 'login') {
   const prev = $<HTMLFormElement>('#connect')
   const user = ui.account?.user || prev?.querySelector<HTMLInputElement>('[name=user]')?.value
   const url = prev?.querySelector<HTMLInputElement>('[name=url]')?.value
-  modal(headings[mode],authForm(mode,user,url),'auth')
+  modal(selectedPeer && mode!=='recover' ? '局域网同步' : headings[mode],authForm(mode,user,url,selectedPeer),'auth')
 }
 function refreshAccount() {
   $('#header').innerHTML = header(state,ui)
@@ -290,7 +344,7 @@ function refreshAccount() {
 async function rpc<T>(payload: Record<string,unknown>) {
   const account = ui.account
   if (!account) throw Error('请先登录')
-  const answer = await request<T>(p => call('cloud',p),account.url,payload)
+  const answer = await request<T>(p => call('cloud',{...p,device:account.device}),account.url,payload)
   if (account !== ui.account) throw Error('登录状态已改变')
   return answer
 }
@@ -374,6 +428,7 @@ function connectLive() {
   live.kick(true)
 }
 async function synchronize() {
+  if (!live && ui.account?.host) await resumeAccount()
   if (!live || ui.syncing) return
   ui.syncing = true
   refreshAccount()
@@ -401,7 +456,8 @@ async function authorize(form: HTMLFormElement,data: FormData) {
   $('#error').hidden = true
   authenticating = true
   try {
-    const proof = await secret(user,password)
+    const local = !!(selectedPeer?.cert || ui.account?.cert)
+    const proof = await secret(user,password,local)
     let rescue = ''
     if (mode === 'delete') {
       await rpc({op:'delete',secret:proof})
@@ -409,18 +465,20 @@ async function authorize(form: HTMLFormElement,data: FormData) {
       toast('账号与云端数据已删除')
       return
     } else if (mode === 'password') {
-      const next = await secret(user,value('next'))
+      const next = await secret(user,value('next'),local)
       rescue = (await rpc<{rescue:string}>({op:'password',secret:proof,next})).rescue
     } else {
-      const url = normalizeService(value('url'))
-      const result = await request<LoginResult>(p => call('cloud',p),url,{
+      const url = selectedPeer?.url || normalizeService(value('url'))
+      const pin = selectedPeer ? {cert:selectedPeer.cert,host:selectedPeer.host} : {}
+      const result = await request<LoginResult>(p => call('cloud',{...p,...pin}),url,{
         op:mode, user, secret:proof, title:hostName, ...(mode === 'recover' ? {code:value('code')} : {})
       })
-      const login = credential(result,user,url)
+      const login = {...credential(result,user,url),...pin}
       if (state.cloud && state.cloud.uid !== login.uid)
         throw Error('本机仍有其他账号的数据，请先重新登录原账号并退出')
       await call('login',login)
-      ui.account = {uid:login.uid,user,url,device:login.device}
+      ui.account = {uid:login.uid,user,url,device:login.device,...pin}
+      selectedPeer=undefined
       ui.error = ''
       connectLive()
       void save(false)
@@ -479,6 +537,8 @@ async function submit(form: HTMLFormElement) {
     state.draft = String(data.get('name')).trim().slice(0, 80)
   } else if (form.id === 'goal') {
     set(state, 'goal', Number(data.get('goal')))
+  } else if (form.id === 'host-lan' || form.id === 'join-lan') {
+    return chooseLocal(form,data)
   } else if (form.id === 'connect') {
     return authorize(form,data)
   }
@@ -629,6 +689,27 @@ async function action(a: string, v = '') {
     case 'delete-entry': confirmAction('删除这条记录？', '删除也会同步到其他已连接的设备。', 'remove-entry', '删除', v); return
     case 'remove-entry': write(state, 'h:' + v, null); close(); break
     case 'sync': accountDialog(); return
+    case 'lan':
+      if (authenticating || ui.account) return
+      await cancelPeer()
+      {
+        const view=await localDialog()
+        if (dialog.open && !ui.account) modal('局域网同步',view,'local')
+      }
+      return
+    case 'trust-peer': if (selectedPeer) accountDialog(); return
+    case 'internet':
+      if (authenticating) return
+      await cancelPeer()
+      accountDialog()
+      return
+    case 'pair-info':
+      if (ui.account?.cert) {
+        const a=ui.account
+        const panel=await pairing(a,false)
+        if (dialog.open && ui.account===a) modal('配对信息',panel,'pair-info')
+      }
+      return
     case 'auth': accountDialog(v as Mode); return
     case 'saved-code': close(true); return
     case 'devices': await showDevices(); return
@@ -649,7 +730,7 @@ async function action(a: string, v = '') {
       if (state.autoSync) void synchronize()
       return
     case 'disconnect':
-      modal('退出登录？', `<p>云端计时不会停止。默认清除本机的账号数据，其他设备和云端记录不受影响。</p>
+      modal('退出登录？', `<p>${ui.account?.host ? '退出后局域网服务将关闭，主机上的账号与记录会保留。' : '其他设备的计时不会停止，账号中的记录也会保留。'}默认清除本机的账号副本。</p>
         ${state.cloud?.pending || state.cloud?.dirty.length ? '<p class="warn">还有未同步的更改，建议先手动同步或保留本机副本。</p>' : ''}
         <p>如果保留副本，下次登录时会将本机数据合并到登录的账号。</p>
         <div class="actions"><button class="ghost" data-a="logout" data-val="keep">保留副本并退出</button>
@@ -802,7 +883,7 @@ async function boot() {
   background()
   document.body.dataset.ready = 'true'
   void call('ready').catch(report)
-  connectLive()
+  void resumeAccount()
 }
 void boot().catch(e => {
   main.innerHTML = `<article class="page sheet"><h1>无法打开本机数据</h1>

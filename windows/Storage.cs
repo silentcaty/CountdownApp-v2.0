@@ -93,7 +93,8 @@ namespace Countdown {
             Values account = Credentials();
             if (account == null) return null;
             return new { user = Get(account, "user"), url = Get(account, "url"),
-                uid = Get(account, "uid"), device = Get(account, "device") };
+                uid = Get(account, "uid"), device = Get(account, "device"),
+                cert = Get(account, "cert"), host = Get(account, "host") };
         }
         internal static void Logout() { File.Delete(DataFile("webdav.dpapi")); }
 
@@ -114,9 +115,12 @@ namespace Countdown {
             bool open = args.ContainsKey("open") && args["open"] is bool && (bool)args["open"];
             string url = Get(args, "url");
             Values auth = open ? new Values { {"url", url}, {"user", "public"}, {"password", "public"} } : Credentials();
-            if (!open && (auth == null || Get(auth, "url") != url || !Regex.IsMatch(Get(auth, "uid"), "^[0-9a-f]{32}$")))
+            if (!open && (auth == null || Get(auth, "url") != url || Get(auth,"device") != Get(args,"device") ||
+                !Regex.IsMatch(Get(auth, "uid"), "^[0-9a-f]{32}$")))
                 throw new InvalidDataException();
             var uri = new Uri(Endpoint(auth), "api/v1");
+            string certificate = Get(open ? args : auth, "cert");
+            if (certificate != "") return await LocalService.Send(url,certificate, open ? "" : Get(auth,"password"), Get(args,"body"));
             // Two pending polls must never delay a pause, sign-out or resume.
             ServicePointManager.FindServicePoint(uri).ConnectionLimit = 8;
             using (var req = new HttpRequestMessage(HttpMethod.Post, uri)) {
