@@ -1,4 +1,4 @@
-// Small pinned dependency set for Android's WebDAV transport. No Gradle installation required.
+// Small pinned dependency set for Android's HTTPS account transport. No Gradle installation required.
 import { createHash } from 'node:crypto'
 import { readFileSync, existsSync, mkdirSync, copyFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'

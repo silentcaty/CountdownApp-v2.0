@@ -185,14 +185,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             case "store": try storage.save(args["data"] as! String)
             case "account":
                 if let login = try storage.credentials(), let user = login["user"] as? String, let url = login["url"] as? String {
-                    result = ["user": user, "url": url]
+                    result = ["user": user, "url": url, "uid": login["uid"] as? String ?? "", "device": login["device"] as? String ?? ""]
                 }
                 else { result = nil }
             case "login": try storage.login(args)
             case "logout": try storage.logout()
-            case "dav":
-                guard let login = try (args["login"] as? Object) ?? storage.credentials() else { throw Problem("请先连接网盘") }
-                try WebDAV().request(args, auth: login, reply: reply)
+            case "cloud":
+                let auth: Object? = args["open"] as? Bool == true ? nil : try storage.credentials()
+                try CountdownService().request(args, auth: auth, reply: reply)
                 return
             case "pickSound", "import": result = try storage.pick(audio: name == "pickSound")
             case "audio": result = try storage.sound()

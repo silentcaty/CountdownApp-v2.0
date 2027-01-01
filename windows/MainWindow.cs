@@ -117,7 +117,7 @@ namespace Countdown {
                 var args = (Values)req["args"];
                 result = await InvokeAction(name, args);
             } catch (Exception ex) {
-                error = name == "dav" ? "无法连接 WebDAV，请检查网络、证书和服务地址" : ex.Message;
+                error = name == "cloud" ? "同步服务暂时无法连接，修改已保存在本机" : ex.Message;
             }
             if (IsDisposed || web.IsDisposed) return;
             try {
@@ -133,7 +133,7 @@ namespace Countdown {
                 case "account": return Storage.Account();
                 case "login": Storage.Login(args); break;
                 case "logout": Storage.Logout(); break;
-                case "dav": return await Storage.Dav(args);
+                case "cloud": return await Storage.Cloud(args);
                 case "audio": return Storage.GetAudio();
                 case "pickSound": case "import":
                     using (var picker = new OpenFileDialog()) {

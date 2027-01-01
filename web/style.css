@@ -511,3 +511,77 @@ dialog::backdrop { background: rgba(6,38,40,.36); -webkit-backdrop-filter: blur(
 .mini-clock .digits.long { font-size: 33px; }
 .mini-clock .mini-primary { background: var(--button); color: var(--on); width: 44px; height: 44px; }
 #mini-progress { display: block; position: absolute; height: 4px; width: 100%; background: var(--accent); bottom: 0; left: 0; }
+
+/* Account, recovery and sound chooser */
+dialog[data-name=auth], dialog[data-name=account] { width: min(428px, calc(100vw - 28px)); }
+dialog[data-name=sound] { width: min(476px, calc(100vw - 24px)); }
+.signin-intro {
+  display: flex; gap: 13px; align-items: center; background: var(--soft);
+  border-radius: 18px; padding: 16px; margin: 4px 0 17px; overflow-wrap: anywhere;
+}
+.signin-intro .symbol { flex: none; background: var(--glass); width: 44px; height: 44px; border-radius: 15px; }
+.signin-intro strong { color: var(--ink); font-size: 16px; }
+.signin-intro small, dialog .row small { font-size: 12px; display: block; margin-top: 4px; line-height: 1.45; }
+dialog .row strong { font-size: 14px; }
+dialog .row .switch { flex-shrink: 0; }
+.signin-tabs, .cloud-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.signin-tabs { background: var(--tint); padding: 4px; border-radius: 14px; margin-bottom: 17px; }
+.signin-tabs button { min-height: 37px; font-size: 14px; color: var(--muted); }
+.signin-tabs button[aria-pressed=true] { background: var(--paper); color: var(--accent); box-shadow: var(--shadow); }
+.auth-links { position: relative; margin: -4px 0 7px; }
+.auth-links summary { color: var(--muted); line-height: 36px; cursor: pointer; font-size: 13px; width: max-content; }
+.auth-links details[open] { margin-bottom: 15px; }
+.auth-links > .text-btn { position: absolute; top: -3px; right: 0; font-size: 13px; }
+.auth-links details p, p.auth-note { font-size: 12px; line-height: 1.65; }
+.auth-links .field { margin: 8px 0; }
+.auth-links input { font-size: 13px; }
+#connect .wide, #rescue + button { min-height: 44px; }
+#connect .auth-note + .wide { margin-top: 13px; }
+#rescue {
+  border-radius: 14px; padding: 16px 18px; margin: 18px 0; border: 1px dashed var(--accent);
+  color: var(--accent); text-align: center; font: 650 18px/1.7 ui-monospace, monospace;
+  -webkit-user-select: all; user-select: all; letter-spacing: 1.5px; overflow-wrap: anywhere;
+}
+.cloud-actions { margin: 20px 0 12px; }
+.cloud-actions button { padding: 8px 5px; }
+.user-settings > button {
+  width: 100%; justify-content: space-between; padding-block: 15px; font-size: 14px;
+  border-radius: 0; border-bottom: 1px solid var(--line);
+}
+.account-origin { display: block; margin-top: 12px; overflow-wrap: anywhere; font-size: 12px; text-align: center; }
+.warn, .user-settings [data-val=delete] { color: var(--warning); }
+.primary.destructive { background: #a53e30; color: white; }
+.devices { margin: 10px 0 18px; }
+.devices .row { padding-block: 12px; border-bottom: 1px solid var(--line); }
+.local-badge { text-align: center; padding: 7px 17px; color: var(--accent); background: var(--soft); border-radius: 12px; }
+.cue-groups { display: grid; gap: 16px; margin: 2px 0 20px; }
+.cue-groups h3 { margin: 0 0 8px 2px; color: var(--muted); font-size: 13px; font-weight: 650; }
+.cue-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+.cue { display: flex; align-items: center; min-width: 0; border-radius: 14px; border: 1px solid var(--line); }
+.cue.chosen { background: var(--soft); border-color: var(--accent); color: var(--accent); }
+.cue button { font-size: 14px; min-height: 48px; }
+.cue button:first-child { gap: 9px; padding-left: 12px; justify-content: start; min-width: 0; flex: 1; }
+.cue button:first-child span:last-child { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; text-align: left; }
+.cue button:last-child { flex: 0 0 43px; color: var(--accent); }
+.cue button[aria-pressed=true]:last-child { color: var(--on); background: var(--button); }
+.cue-check {
+  display: grid; place-items: center; flex: none; height: 18px; width: 18px;
+  border-radius: 50%; border: 1px solid var(--line); color: transparent;
+}
+.chosen .cue-check { background: var(--button); color: var(--on); border-color: transparent; }
+.cue-groups + button + p { margin-top: 10px; }
+@media (hover:hover) {
+  .cue button:hover, .user-settings button:hover, .signin-tabs button:hover { background: var(--tint); color: var(--accent); }
+}
+@media (max-width: 440px) {
+  .cue-grid { gap: 6px; }
+  .cue button { font-size: 13px; min-height: 44px; }
+  .cue button:first-child { padding-left: 8px; gap: 6px; }
+  .cue button:last-child { flex-basis: 38px; }
+  .signin-intro { padding: 12px; gap: 10px; }
+  .signin-intro strong { font-size: 15px; }
+}
+@media (max-width: 355px) {
+  .cue-grid { grid-template-columns: minmax(0,1fr); }
+  .cue button:last-child { flex-basis: 46px; }
+}

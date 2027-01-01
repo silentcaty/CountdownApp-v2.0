@@ -1,10 +1,12 @@
+import { validateLink, type Link } from './cloud.ts'
+import { isCue, type CueId } from './sounds.ts'
 import { type Entry, type Plan, type Session, presets, issue, plainText, integer, validSession } from './timer.ts'
 
 export interface Preferences {
   theme: 'system' | 'light' | 'dark'
   scene: boolean
   alerts: 'screen' | 'window' | 'quiet'
-  sound: '1' | '2' | '3' | '4'
+  sound: CueId
   volume: number
   goal: number
   selected: string
@@ -19,6 +21,7 @@ export interface Change { at: number; by: string; value: Value }
 export interface Library { version: 3; records: Record<string, Change> }
 export interface State {
   device: string
+  cloud?: Link
   library: Library
   session: Session | null
   draft: string
@@ -44,7 +47,7 @@ function validSetting(key: string, value: Value) {
     case 'theme': return typeof value === 'string' && ['system', 'light', 'dark'].includes(value)
     case 'scene': case 'muted': return typeof value === 'boolean'
     case 'alerts': return typeof value === 'string' && ['screen', 'window', 'quiet'].includes(value)
-    case 'sound': return typeof value === 'string' && /^[1-4]$/.test(value)
+    case 'sound': return isCue(value)
     case 'goal': return integer(value, 1, 1440)
     case 'volume': return integer(value, 0, 100)
     case 'selected': return typeof value === 'string' && isPlanId(value)
@@ -81,6 +84,7 @@ export function readState(json: string): State {
   if (!json) return fresh()
   const s: State = JSON.parse(json)
   validate(s.library)
+  if (s.cloud && !validateLink(s.cloud, s.library.records)) throw Error('本机同步状态异常')
   if (!idPattern.test(s.device) || (s.session !== null && !validSession(s.session)) ||
       !plainText(s.draft, 80) || !plainText(s.custom, 255) || typeof s.useCustom !== 'boolean' ||
       !isTime(s.synced) || typeof s.autoSync !== 'boolean') throw new Error('本机数据格式异常')
@@ -100,9 +104,10 @@ export function merge(...libraries: Library[]): Library {
   }
   return out
 }
-export function write(s: State, key: string, value: Value, now = Date.now()) {
+export function write(s: State, key: string, value: Value, now = Date.now() + (s.cloud?.offset || 0)) {
   if (!valid(key, value)) throw new Error('设置内容无效')
   const prev = s.library.records[key]
+  if (s.cloud && !s.cloud.dirty.includes(key)) s.cloud.dirty.push(key)
   s.library.records[key] = { at: Math.max(now, (prev?.at ?? 0) + 1), by: s.device, value }
 }
 export function set<K extends keyof Preferences>(s: State, key: K, value: Preferences[K]) {

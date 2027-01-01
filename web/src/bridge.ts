@@ -1,12 +1,12 @@
-import type { Account, DavReply, DavRequest, Login } from './sync.ts'
+import type { Profile, Credential, CloudArgs, CloudReply } from './cloud.ts'
 
 interface BridgeApi {
   read: [undefined, string]
   store: [{ data: string }, boolean]
-  account: [undefined, Account | null]
-  login: [Login, boolean]
+  account: [undefined, Profile | null]
+  login: [Credential, boolean]
   logout: [undefined, boolean]
-  dav: [DavRequest, DavReply]
+  cloud: [CloudArgs, CloudReply]
   pickSound: [undefined, string]
   audio: [undefined, string]
   legacy: [undefined, string]
@@ -97,7 +97,7 @@ function browser(action: string, params: unknown): unknown {
       input.click()
     })
     case 'audio': return localStorage.getItem('audio') || ''
-    case 'dav': case 'login': throw new Error('请在安装版中连接网盘')
+    case 'cloud': case 'login': throw new Error('请在安装版中登录 Countdown 账号')
     default: return true
   }
 }

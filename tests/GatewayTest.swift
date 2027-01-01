@@ -3,7 +3,7 @@ import Security
 
 // Linked only into the loopback test program. Trust just this test CA for the exact test
 // host and keep system hostname and expiry checks. No OS keychain trust changes.
-extension WebDAV {
+extension CountdownService {
     @objc func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                           completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         guard challenge.protectionSpace.host == "127.0.0.1",
@@ -21,18 +21,18 @@ extension WebDAV {
 }
 
 @main
-struct DavTest {
-    static let file = String(repeating: "a", count: 32) + ".json"
-    static func send(_ auth: Object, _ method: String, _ status: Int, _ body: String = "") async throws -> String {
-        let args: Object = ["method": method, "body": body, "file": ["PUT", "GET"].contains(method) ? file : ""]
+struct GatewayTest {
+    static func send(_ auth: Object, _ open: Bool) async throws -> String {
+        let args: Object = ["url": auth["url"]!, "open": open,
+                            "body": open ? "{\"op\":\"login\"}" : "{\"op\":\"sync\"}"]
         return try await withCheckedThrowingContinuation { continuation in
             do {
-                try WebDAV().request(args, auth: auth) { value, error in
-                    guard let reply = value as? Object, let result = reply["status"] as? Int, result == status else {
-                        continuation.resume(throwing: Problem(error ?? "Unexpected HTTP response for " + method))
+                try CountdownService().request(args, auth: auth) { value, error in
+                    guard let reply = value as? Object, let result = reply["status"] as? Int, result == 200 else {
+                        continuation.resume(throwing: Problem(error ?? "Unexpected HTTP response"))
                         return
                     }
-                    print(method, result)
+                    print("HTTPS", result)
                     continuation.resume(returning: reply["body"] as? String ?? "")
                 }
             } catch { continuation.resume(throwing: error) }
@@ -41,18 +41,15 @@ struct DavTest {
 
     static func main() async throws {
         let account = Storage(test: true)
-        let credentials = ["user": "test", "password": "local-only", "url": "https://127.0.0.1:" + CommandLine.arguments[1] + "/dav/"]
+        let credentials = ["user": "test", "password": "local-only", "url": "https://127.0.0.1:" + CommandLine.arguments[1] + "/service/", "uid": String(repeating: "c", count: 32)]
         try account.login(credentials)
         defer { try? account.logout() }
         guard let auth = try account.credentials() else { throw Problem("Keychain read failed") }
-        _ = try await send(auth, "MKCOL", 201)
-        let payload = "{\"version\":3,\"records\":{}}"
-        _ = try await send(auth, "PUT", 201, payload)
-        let directory = try await send(auth, "PROPFIND", 207)
-        let download = try await send(auth, "GET", 200)
-        guard directory.contains(file), download == payload else { throw Problem("Roundtrip mismatch") }
+        let first = try await send(auth, true)
+        let second = try await send(auth, false)
+        guard first == "login", second == "sync" else { throw Problem("Roundtrip mismatch") }
         try account.logout()
         guard try account.credentials() == nil else { throw Problem("Keychain cleanup failed") }
-        print("OK: macOS Keychain, HTTPS, WebDAV directory and document roundtrip")
+        print("OK: macOS Keychain, HTTPS, isolated login and authenticated sync")
     }
 }

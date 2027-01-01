@@ -92,7 +92,8 @@ namespace Countdown {
         internal static object Account() {
             Values account = Credentials();
             if (account == null) return null;
-            return new { user = Get(account, "user"), url = Get(account, "url") };
+            return new { user = Get(account, "user"), url = Get(account, "url"),
+                uid = Get(account, "uid"), device = Get(account, "device") };
         }
         internal static void Logout() { File.Delete(DataFile("webdav.dpapi")); }
 
@@ -101,28 +102,28 @@ namespace Countdown {
             if (login == null || !Uri.TryCreate(Get(login, "url"), UriKind.Absolute, out uri) ||
                 uri.Scheme != "https" || uri.UserInfo != "" || uri.Query != "" || uri.Fragment != "" ||
                 !uri.AbsolutePath.EndsWith("/") || Get(login, "password") == "" || Get(login, "user") == "")
-                throw new ArgumentException("请重新连接 HTTPS WebDAV 账号");
+                throw new ArgumentException("同步服务地址无效，请重新登录");
             return uri;
         }
         static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
             AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         }) { Timeout = TimeSpan.FromSeconds(35), MaxResponseContentBufferSize = Limit };
-        internal static async Task<object> Dav(Values args) {
-            string file = Get(args, "file"), method = Get(args, "method");
-            bool doc = Regex.IsMatch(file, "^[a-f0-9]{32}\\.json$");
-            if (!(doc && (method == "GET" || method == "PUT")) &&
-                !(file == "" && (method == "PROPFIND" || method == "MKCOL"))) throw new InvalidDataException();
-            Values auth = args.ContainsKey("login") ? (Values)args["login"] : Credentials();
-            var uri = new Uri(Endpoint(auth), "Countdown-v3/" + file);
-            using (var req = new HttpRequestMessage(new HttpMethod(method), uri)) {
-                string token = Convert.ToBase64String(Encoding.UTF8.GetBytes(Get(auth, "user") + ":" + Get(auth, "password")));
-                req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", token);
-                req.Headers.UserAgent.ParseAdd("Countdown/3.0");
-                if (method == "PUT") req.Content = new StringContent(Get(args, "body"), Encoding.UTF8, "application/json");
-                if (method == "PROPFIND") {
-                    req.Headers.Add("Depth", "1");
-                    req.Content = new StringContent("<d:propfind xmlns:d='DAV:'><d:prop><d:resourcetype/></d:prop></d:propfind>", Encoding.UTF8, "application/xml");
-                }
+        // The origin is bound to the credential. The local page cannot send a stored
+        // session token to a different address, even after switching accounts.
+        internal static async Task<object> Cloud(Values args) {
+            bool open = args.ContainsKey("open") && args["open"] is bool && (bool)args["open"];
+            string url = Get(args, "url");
+            Values auth = open ? new Values { {"url", url}, {"user", "public"}, {"password", "public"} } : Credentials();
+            if (!open && (auth == null || Get(auth, "url") != url || !Regex.IsMatch(Get(auth, "uid"), "^[0-9a-f]{32}$")))
+                throw new InvalidDataException();
+            var uri = new Uri(Endpoint(auth), "api/v1");
+            // Two pending polls must never delay a pause, sign-out or resume.
+            ServicePointManager.FindServicePoint(uri).ConnectionLimit = 8;
+            using (var req = new HttpRequestMessage(HttpMethod.Post, uri)) {
+                if (!open) req.Headers.Add("X-Countdown-Session", Get(auth, "password"));
+                req.Headers.UserAgent.ParseAdd("Countdown/3.1");
+                req.Headers.ExpectContinue = false;
+                req.Content = new StringContent(Get(args, "body"), Encoding.UTF8, "application/json");
                 using (var res = await Client.SendAsync(req).ConfigureAwait(false)) {
                     var text = res.Content == null ? "" : await res.Content.ReadAsStringAsync().ConfigureAwait(false);
                     return new { status = (int)res.StatusCode, body = text };

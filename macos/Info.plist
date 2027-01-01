@@ -7,8 +7,8 @@
   <key>CFBundleExecutable</key><string>Countdown</string>
   <key>CFBundleIdentifier</key><string>io.github.silentcaty.countdown</string>
   <key>CFBundleIconFile</key><string>Countdown</string>
-  <key>CFBundleVersion</key><string>300</string>
-  <key>CFBundleShortVersionString</key><string>3.0.0</string>
+  <key>CFBundleVersion</key><string>310</string>
+  <key>CFBundleShortVersionString</key><string>3.1.0</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

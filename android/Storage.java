@@ -23,6 +23,15 @@ final class Storage {
     private static final String KEY = "countdown.webdav";
     private final Context context;
     private OkHttpClient client;
+    private synchronized OkHttpClient http() {
+        if (client == null) {
+            OkHttp.INSTANCE.initialize(context);
+            client = new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+                .callTimeout(32, TimeUnit.SECONDS).connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(26, TimeUnit.SECONDS).build();
+        }
+        return client;
+    }
 
     Storage(Context context) { this.context = context.getApplicationContext(); }
     private AtomicFile file(String name) { return new AtomicFile(new File(context.getFilesDir(), name)); }
@@ -122,7 +131,8 @@ final class Storage {
     JSONObject profile() throws Exception {
         JSONObject auth = credentials();
         if (auth == null) return null;
-        return new JSONObject().put("user", auth.getString("user")).put("url", auth.getString("url"));
+        return new JSONObject().put("user", auth.getString("user")).put("url", auth.getString("url"))
+            .put("uid", auth.optString("uid")).put("device", auth.optString("device"));
     }
     void logout() throws Exception {
         file("webdav.bin").delete();
@@ -131,37 +141,24 @@ final class Storage {
         if (store.containsAlias(KEY)) store.deleteEntry(KEY);
     }
     private static URI endpoint(JSONObject auth) throws Exception {
-        if (auth == null) throw new IOException("请先连接网盘");
+        if (auth == null) throw new IOException("请先登录账号");
         URI url = new URI(auth.getString("url"));
         if (!"https".equals(url.getScheme()) || url.getHost() == null || url.getUserInfo() != null ||
             url.getQuery() != null || url.getFragment() != null || !url.getPath().endsWith("/"))
-            throw new IOException("请输入 HTTPS WebDAV 目录地址");
+            throw new IOException("请输入 HTTPS 同步服务地址");
         return url;
     }
-    JSONObject dav(JSONObject args) throws Exception {
-        JSONObject login = args.has("login") ? args.getJSONObject("login") : credentials();
-        String method = args.getString("method"), file = args.getString("file");
-        if (!(file.isEmpty() && ("MKCOL".equals(method) || "PROPFIND".equals(method))) &&
-            !(file.matches("[a-f0-9]{32}[.]json") && ("GET".equals(method) || "PUT".equals(method))))
-            throw new IOException("无效请求");
-        String target = endpoint(login).resolve("Countdown-v3/" + file).toASCIIString();
-        String auth = Credentials.basic(login.getString("user"), login.getString("password"), StandardCharsets.UTF_8);
-        Request.Builder builder = new Request.Builder().url(target).header("Authorization", auth)
-            .header("User-Agent", "Countdown/3.0");
-        RequestBody body = null;
-        if ("PROPFIND".equals(method)) {
-            builder.header("Depth", "1");
-            body = RequestBody.create("<d:propfind xmlns:d='DAV:'><d:prop><d:resourcetype/></d:prop></d:propfind>",
-                MediaType.get("application/xml; charset=utf-8"));
-        } else if ("PUT".equals(method)) {
-            body = RequestBody.create(args.getString("body"), MediaType.get("application/json; charset=utf-8"));
-        }
-        if (client == null) {
-            OkHttp.INSTANCE.initialize(context);
-            client = new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-                .callTimeout(40, TimeUnit.SECONDS).connectTimeout(15, TimeUnit.SECONDS).build();
-        }
-        try (Response res = client.newCall(builder.method(method, body).build()).execute()) {
+    JSONObject cloud(JSONObject args) throws Exception {
+        boolean open = args.getBoolean("open");
+        String url = args.getString("url");
+        JSONObject auth = open ? args : credentials();
+        if (!open && (auth == null || !url.equals(auth.optString("url")) || !auth.optString("uid").matches("[a-f0-9]{32}")))
+            throw new IOException("请重新登录账号");
+        String target = endpoint(auth).resolve("api/v1").toASCIIString();
+        Request.Builder builder = new Request.Builder().url(target).header("User-Agent", "Countdown/3.1");
+        if (!open) builder.header("X-Countdown-Session", auth.getString("password"));
+        RequestBody body = RequestBody.create(args.getString("body"), MediaType.get("application/json; charset=utf-8"));
+        try (Response res = http().newCall(builder.post(body).build()).execute()) {
             String text = res.body() == null ? "" : new String(bytes(res.body().byteStream()), StandardCharsets.UTF_8);
             return new JSONObject().put("status", res.code()).put("body", text);
         }

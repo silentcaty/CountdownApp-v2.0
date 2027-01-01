@@ -21,7 +21,7 @@ public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://countdown.example/";
     private static final int FILE_REQUEST = 101;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private final ExecutorService net = Executors.newSingleThreadExecutor();
+    private final ExecutorService net = Executors.newFixedThreadPool(3);
     private WebView web;
     private Storage storage;
     private String pending, exportData;
@@ -100,10 +100,10 @@ public final class MainActivity extends Activity {
                 int id = message.getInt("id");
                 String action = message.getString("action");
                 JSONObject args = message.getJSONObject("args");
-                if ("dav".equals(action)) {
+                if ("cloud".equals(action)) {
                     net.execute(() -> {
-                        try { reply(id, storage.dav(args), null); }
-                        catch (Exception e) { reply(id, null, "无法连接 WebDAV，请检查网络、证书和服务地址"); }
+                        try { reply(id, storage.cloud(args), null); }
+                        catch (Exception e) { reply(id, null, "同步服务暂时无法连接，修改已保存在本机"); }
                     });
                 } else if ("timer".equals(action) || "screen".equals(action) || "ready".equals(action) || "appearance".equals(action) ||
                         "tray".equals(action) || "export".equals(action) || "import".equals(action) || "pickSound".equals(action)) {
@@ -126,7 +126,7 @@ public final class MainActivity extends Activity {
                 default: throw new IOException("未知操作");
             }
             reply(id, result, null);
-        } catch (Exception e) { reply(id, null, "无法读写应用数据，请检查本机存储或重新连接网盘"); }
+        } catch (Exception e) { reply(id, null, "无法读写应用数据，请检查本机存储或重新登录"); }
     }
     private void host(int id, String action, JSONObject args) {
         try {
@@ -225,7 +225,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (web != null) web.onResume();
-        if (ready) web.evaluateJavascript("window.command('tick')", null);
+        if (ready) web.evaluateJavascript("window.command('resume-app')", null);
     }
     @Override protected void onPause() {
         if (web != null) web.onPause();

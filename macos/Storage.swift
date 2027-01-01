@@ -58,7 +58,7 @@ final class Storage {
     }
     private lazy var key: Object = [kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: test ? "Countdown.test." + UUID().uuidString : "io.github.silentcaty.countdown.webdav",
-        kSecAttrAccount as String: "WebDAV"]
+        kSecAttrAccount as String: "CountdownService"]
     func credentials() throws -> Object? {
         var query = key
         query[kSecReturnData as String] = true
@@ -72,7 +72,7 @@ final class Storage {
         return login
     }
     func login(_ obj: Object) throws {
-        _ = try WebDAV.endpoint(obj)
+        _ = try CountdownService.endpoint(obj)
         let value = try JSONSerialization.data(withJSONObject: obj)
         var entry = key
         entry[kSecValueData as String] = value
@@ -89,7 +89,7 @@ final class Storage {
     }
 }
 
-final class WebDAV: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class CountdownService: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     var buffer = Data()
     var finish: ((Any?, String?) -> Void)?
 
@@ -97,30 +97,27 @@ final class WebDAV: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         guard let root = login["url"] as? String, let url = URL(string: root), url.scheme == "https",
               url.host != nil, url.query == nil, url.fragment == nil, url.user == nil, url.password == nil,
               root.hasSuffix("/"), login["user"] is String, login["password"] is String else {
-            throw Problem("请重新连接 HTTPS WebDAV 账号")
+            throw Problem("请输入 HTTPS 同步服务地址")
         }
         return url
     }
 
-    func request(_ args: Object, auth: Object, reply: @escaping (Any?, String?) -> Void) throws {
-        let root = try Self.endpoint(auth)
-        guard let file = args["file"] as? String, let method = args["method"] as? String,
-              (file.isEmpty && ["MKCOL", "PROPFIND"].contains(method)) ||
-              (file.range(of: "^[a-f0-9]{32}[.]json$", options: .regularExpression) != nil && ["GET","PUT"].contains(method))
-        else { throw Problem("请求无效") }
-        guard let url = URL(string: "Countdown-v3/" + file, relativeTo: root)?.absoluteURL else { throw Problem("网盘地址无效") }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 35)
-        req.httpMethod = method
-        let credential = (auth["user"] as! String) + ":" + (auth["password"] as! String)
-        req.setValue("Basic " + Data(credential.utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
-        if method == "PUT" {
-            req.httpBody = (args["body"] as? String)?.data(using: .utf8)
-            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        } else if method == "PROPFIND" {
-            req.setValue("1", forHTTPHeaderField: "Depth")
-            req.setValue("application/xml", forHTTPHeaderField: "Content-Type")
-            req.httpBody = Data("<d:propfind xmlns:d='DAV:'><d:prop><d:resourcetype/></d:prop></d:propfind>".utf8)
+    func request(_ args: Object, auth: Object?, reply: @escaping (Any?, String?) -> Void) throws {
+        guard let address = args["url"] as? String, let open = args["open"] as? Bool,
+              let payload = args["body"] as? String else { throw Problem("请求无效") }
+        let root = try Self.endpoint(["url": address, "user": "", "password": ""])
+        guard let url = URL(string: "api/v1", relativeTo: root)?.absoluteURL else { throw Problem("服务地址无效") }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 32)
+        req.httpMethod = "POST"
+        if !open {
+            guard let account = auth, account["url"] as? String == address,
+                  let uid = account["uid"] as? String, uid.count == 32,
+                  let token = account["password"] as? String else { throw Problem("请重新登录账号") }
+            req.setValue(token, forHTTPHeaderField: "X-Countdown-Session")
         }
+        req.setValue("Countdown/3.1", forHTTPHeaderField: "User-Agent")
+        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data(payload.utf8)
         finish = reply
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
@@ -143,7 +140,7 @@ final class WebDAV: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let code = (task.response as? HTTPURLResponse)?.statusCode
         DispatchQueue.main.async {
             if let code = code, error == nil { self.finish?(["status": code, "body": body], nil) }
-            else { self.finish?(nil, "无法连接 WebDAV，请检查网络、证书和服务地址") }
+            else { self.finish?(nil, "同步服务暂时无法连接，修改已保存在本机") }
             self.finish = nil
         }
     }

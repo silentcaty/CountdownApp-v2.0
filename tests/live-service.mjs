@@ -37,7 +37,7 @@ try {
   const wait=sync(pc,{watch:true,rev:1})
   await new Promise(r=>setTimeout(r,400))
   at=Date.now()
-  const second=await sync(phone,{rev:1,mutation:{base:1,id:uuid(),run:paused},records:{'s:goal':{by:uuid(),at:Date.now(),value:67}}})
+  const second=await sync(phone,{rev:1,mutation:{base:1,id:uuid(),run:paused},records:{'s:goal':{by:uuid(),at:Date.now(),value:67},'s:sound':{by:uuid(),at:Date.now(),value:'glass'}}})
   assert.equal(second.rev,2)
   const seen=await wait
   assert.deepEqual(seen.run,paused)
@@ -45,6 +45,7 @@ try {
   console.log('Pause propagated from Android to PC in',Date.now()-at,'ms')
   const macState=await sync(mac)
   assert.equal(macState.records['s:goal'].value,67)
+  assert.equal(macState.records['s:sound'].value,'glass')
   const resumed=pause(macState.run,Date.now())
   await sync(mac,{rev:2,mutation:{base:2,id:uuid(),run:resumed}})
   assert.deepEqual((await sync(phone)).run,resumed)

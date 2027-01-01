@@ -1,4 +1,6 @@
 // Exercises the production bundle, without user files, a real account or audio output.
+import { serve } from '../server/api.ts'
+import { openStore } from '../server/sqlite.mjs'
 import { chromium } from 'playwright-core'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -98,8 +100,11 @@ async function timer() {
   await act(page,'theme')
   await act(page,'scene')
   await act(page,'sound')
-  await page.locator('#sound-list').selectOption('2')
-  await act(page,'preview')
+  assert.equal(await page.locator('[data-a="choose-sound"]').count(),12)
+  assert.doesNotMatch(await page.locator('#dialog').innerText(), /提示音\s*\d/)
+  await act(page,'choose-sound','2')
+  await act(page,'preview','bowl')
+  assert.equal(await page.locator('[data-a="choose-sound"][aria-pressed=true]').innerText(),'双音门铃')
   await act(page,'close')
   await page.reload()
   await ready(page)
@@ -121,76 +126,142 @@ async function timer() {
   console.log('OK timer, pause, reload, skip, finish, keyboard, history, import/export, escaped HTML and preferences')
 }
 
-// Test the native bridge protocols and the real DAV multistatus parser, with an isolated fake transport.
+// All three native bridge protocols talk to the real service using an isolated SQLite database.
 async function devices() {
-  const files = new Map()
-  let exists = false
-  const pages = []
-  for (const target of ['windows','macos','android']) {
-    const p = await browser.newPage({ viewport: target === 'android' ? {width:393,height:832} : {width:1024,height:700} })
-    pages.push(p)
-    watch(p)
-    let stored = '', account = null
-    await p.exposeFunction('testNative', async json => {
-      const { action, args } = JSON.parse(json)
-      if (action === 'read') return stored
-      if (action === 'store') {
-        assert.ok(!args.data.includes('test-only-password'))
-        stored = args.data
-      }
-      if (action === 'legacy') return ''
-      if (action === 'account') return account
-      if (action === 'login') account = { user: args.user, url: args.url }
-      if (action === 'logout') account = null
-      if (action === 'dav') {
-        assert.ok(args.login || account)
-        if (args.method === 'MKCOL') { exists = true; return {status:201} }
-        if (!exists) return {status:404}
-        if (args.method === 'PROPFIND') {
-          const paths = [...files.keys(),'notes.txt','../../password'].map(name =>
-            `<D:response><D:href>/test/Countdown-v3/${name}</D:href></D:response>`).join('')
-          return {status:207,body:`<D:multistatus xmlns:D="DAV:">${paths}</D:multistatus>`}
+  const store = openStore(), controller = new AbortController()
+  const pages = [], states = [], pending = new Set()
+  const password = 'test-only-password'
+  const visible = (p, text) => p.locator('#start').filter({hasText:text}).waitFor()
+  const settled = async p => p.locator('#dialog[open]').waitFor({state:'hidden'})
+  const savePicture = (p,name) => p.screenshot({path:'build/screens/'+name+'.png'})
+  try {
+    for (const target of ['windows','macos','android']) {
+      const p = await browser.newPage({ viewport: target === 'android' ? {width:393,height:832} : {width:1024,height:735} })
+      pages.push(p)
+      watch(p)
+      let stored = '', account = null, token = ''
+      states.push(()=>JSON.parse(stored))
+      await p.exposeFunction('testNative', async json => {
+        const { action, args } = JSON.parse(json)
+        if (action === 'read') return stored
+        if (action === 'store') {
+          assert.ok(!args.data.includes(password))
+          if (token) assert.ok(!args.data.includes(token))
+          stored = args.data
         }
-        assert.match(args.file, /^[a-f0-9]{32}\.json$/)
-        if (args.method === 'GET') return {status:200,body:files.get(args.file)}
-        if (args.method === 'PUT') {
-          assert.ok(!args.body.includes('test-only-password'))
-          files.set(args.file,args.body)
-          return {status:204}
+        if (action === 'legacy') return ''
+        if (action === 'account') return account
+        if (action === 'login') {
+          token = args.password
+          account = { user:args.user, url:args.url, uid:args.uid, device:args.device }
+          assert.match(token,/^[a-f0-9]{64}$/)
         }
-      }
-      return true
-    })
-    await p.addInitScript(host => {
-      const send = async json => {
-        try { window.receive(JSON.parse(json).id, await window.testNative(json)) }
-        catch(e) { window.receive(JSON.parse(json).id,null,String(e)) }
-      }
-      if (host === 'android') window.CountdownNative = { post: send }
-      if (host === 'windows') window.chrome.webview = { postMessage: send }
-      if (host === 'macos') window.webkit = { messageHandlers: { countdown: { postMessage: send } } }
-    },target)
-    await p.goto(url)
-    await ready(p)
-    await act(p,'sync')
-    await field(p,'user','test')
-    await field(p,'password','test-only-password')
-    await submit(p)
-    await p.locator('[data-a="sync-now"]:enabled').waitFor()
-    await act(p,'close')
-    if (target === 'windows') {
-      await act(p,'plans')
-      await act(p,'pick','deep')
+        if (action === 'logout') { account=null; token='' }
+        if (action === 'cloud') {
+          assert.ok(!args.body.includes(password))
+          assert.ok(args.open || account?.url === args.url)
+          const request = new Request(new URL('api/v1',args.url),{
+            method:'POST', signal:controller.signal, body:args.body,
+            headers:{'Content-Type':'application/json','X-Countdown-Session':args.open ? '' : token}
+          })
+          const task = serve(request,store)
+          pending.add(task)
+          const response = await task
+          pending.delete(task)
+          return {status:response.status,body:await response.text()}
+        }
+        return true
+      })
+      await p.addInitScript(host => {
+        const send = async json => {
+          try { window.receive(JSON.parse(json).id, await window.testNative(json)) }
+          catch(e) { window.receive(JSON.parse(json).id,null,String(e)) }
+        }
+        if (host === 'android') window.CountdownNative = { post: send }
+        if (host === 'windows') window.chrome.webview = { postMessage: send }
+        if (host === 'macos') window.webkit = { messageHandlers: { countdown: { postMessage: send } } }
+      },target)
+      await p.goto(url)
+      await ready(p)
       await act(p,'sync')
-      await act(p,'sync-now')
-      await p.locator('[data-a="sync-now"]:enabled').waitFor()
-      await act(p,'close')
+      if (target === 'windows') await act(p,'auth','register')
+      await p.locator('dialog').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)))
+      await savePicture(p,target+'-auth')
+      await field(p,'user','阅读者_001')
+      await field(p,'password',password)
+      if (target === 'windows') await field(p,'confirm',password)
+      await submit(p)
+      if (target === 'windows') {
+        await p.locator('#rescue').waitFor()
+        assert.match(await p.locator('#rescue').textContent(),/^([a-f0-9]{4}-){7}[a-f0-9]{4}$/)
+        await act(p,'saved-code')
+        await act(p,'plans')
+        await act(p,'pick','deep')
+        await act(p,'sync')
+        await act(p,'sync-now')
+        await p.locator('[data-a="sync-now"]:enabled').waitFor()
+        await act(p,'close')
+      }
+      await settled(p)
+      await p.locator('#time').filter({hasText:'50:00'}).waitFor()
     }
-    assert.equal(await p.locator('#time').textContent(),'50:00')
+    const [pc,mac,phone] = pages
+    await act(pc,'task')
+    await field(pc,'name','阅读 · 第三章')
+    await submit(pc)
+    await act(pc,'toggle')
+    await Promise.all(pages.map(p=>visible(p,'暂停')))
+    const shared = states[0]().session
+    for (const state of states) assert.deepEqual(state().session,shared)
+    await act(phone,'toggle')
+    await Promise.all(pages.map(p=>visible(p,'继续专注')))
+    const digits = await Promise.all(pages.map(p=>p.locator('#time').textContent()))
+    assert.equal(new Set(digits).size,1)
+    await savePicture(phone,'phone-paused')
+    await mac.reload()
+    await ready(mac)
+    await visible(mac,'继续专注')
+    await act(mac,'toggle')
+    await Promise.all(pages.map(p=>visible(p,'暂停')))
+    await act(pc,'stop')
+    await visible(phone,'继续专注')
+    await act(phone,'toggle')
+    await settled(pc)
+    await visible(pc,'暂停')
+    await act(pc,'stop')
+    await act(pc,'discard')
+    await Promise.all(pages.map(p=>visible(p,'开始专注')))
+    await act(phone,'nav','settings')
+    await act(phone,'sound')
+    await act(phone,'choose-sound','glass')
+    await savePicture(phone,'phone-sounds')
+    await act(phone,'close')
+    await act(mac,'nav','settings')
+    await mac.locator('[data-a="sound"]').filter({hasText:'玻璃风铃'}).waitFor()
+    await act(pc,'sync')
+    await pc.locator('[data-a="devices"]').waitFor()
+    await savePicture(pc,'connected-account')
+    await act(pc,'devices')
+    assert.equal(await pc.locator('.devices .row').count(),3)
+    await pc.locator('.devices .row').filter({hasText:'Android'}).locator('[data-a="revoke-check"]').click()
+    await act(pc,'revoke')
+    await pc.locator('.devices .row').first().waitFor()
+    assert.equal(await pc.locator('.devices .row').count(),2)
+    await phone.locator('[data-a="sync"]').filter({hasText:'登录'}).first().waitFor()
+    assert.equal(states[2]().cloud,undefined)
+    await pc.locator('dialog [data-a="sync"]').click()
+    await act(pc,'auth','delete')
+    await field(pc,'password',password)
+    await submit(pc)
+    await settled(pc)
+    assert.equal(store.prepare('SELECT COUNT(*) n FROM accounts').first().n,0)
+    console.log('OK login, cross-device start/pause/resume, reload, remote override, discard, named sound, revoke and delete')
+  } finally {
+    controller.abort()
+    await Promise.all(pages.map(p=>p.close()))
+    await Promise.allSettled([...pending])
+    store.close()
   }
-  assert.equal(files.size,3)
-  await Promise.all(pages.map(p => p.close()))
-  console.log('OK three bridge clients, authenticated sync form, DAV listing, merged settings, no credentials in saved data')
 }
 
 async function layouts() {
@@ -212,7 +283,7 @@ async function layouts() {
   console.log('OK interactive bounds at 10 viewport sizes')
 }
 try {
-  await mkdir('build',{recursive:true})
+  await mkdir('build/screens',{recursive:true})
   await timer()
   await devices()
   await layouts()

@@ -3,10 +3,13 @@ import { empty, fresh, getPreferences, history, merge, plans, readState, set, uu
   type State, type Library } from './data.ts'
 import { begin, clock, duration, entry, inspect, issue, pause, presets, schedule, skip,
   type Plan, type Snapshot } from './timer.ts'
-import { normalize, reconcile, type Login } from './sync.ts'
+import { Live, Expired, attach, checkPassword, clockNow, credential, normalizeService, normalizeUser, request, secret,
+  type LoginResult, type Packet, type Device, type Event as SyncEvent } from './cloud.ts'
+import { cueFile, isCue } from './sounds.ts'
+import { authForm, devicesPanel, headings, hostName, profilePanel, rescuePanel, soundsPanel, type Mode } from './panels.ts'
 import { btn, esc, icon } from './icons.ts'
-import { choosePlan, curtain, dateString, desktop, editPlan, header, options, planId,
-  records, settings, timer, timeString, toggle, type UI, type Page } from './views.ts'
+import { choosePlan, curtain, desktop, editPlan, header, planId,
+  records, settings, timer, timeString, type UI, type Page } from './views.ts'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const main = $('#main'), dialog = $<HTMLDialogElement>('#dialog'), shade = $('#curtain')
@@ -16,15 +19,18 @@ let state: State
 let previousPhase = '', previousDay = '', full = false, dismissed = ''
 let suspendedDialog = false, resumeOnCancel = false
 let backup: Library | undefined
-let toastTimeout = 0, syncTimeout = 0
+let toastTimeout = 0, playSequence = 0
+let live: Live | undefined
+let authenticating = false
 let queue: Promise<unknown> = Promise.resolve()
 const sound = new Audio()
 const message = (e: unknown) => e instanceof Error ? e.message : '操作失败，请重试'
 const prefs = () => getPreferences(state)
 const current = () => plans(state)[planId(state)]
-const snap = () => state.session ? inspect(state.session, Date.now()) : null
-function toast(text: string) {
+const snap = () => state.session ? inspect(state.session, clockNow(state)) : null
+function toast(text: string, source = 'app') {
   const el = $('#toast')
+  el.dataset.source = source
   el.textContent = text
   el.hidden = false
   clearTimeout(toastTimeout)
@@ -34,16 +40,14 @@ function report(e: unknown) {
   if (dialog.open) {
     $('#error').textContent = message(e)
     $('#error').hidden = false
+    $('#error').scrollIntoView({block:'nearest'})
   } else toast(message(e))
 }
 function save(sync = true) {
   const data = JSON.stringify(state)
   queue = queue.then(() => call('store', { data })).catch(() =>
     toast('无法写入本机存储，请立即导出备份并检查磁盘空间'))
-  if (sync && state.autoSync && ui.account) {
-    clearTimeout(syncTimeout)
-    syncTimeout = window.setTimeout(() => void synchronize(false), 8000)
-  }
+  if (sync) live?.kick()
   return queue
 }
 
@@ -90,7 +94,7 @@ function paint(view: Snapshot | null) {
         run.paused ? '计时已暂停' :
           view.phase === 'finish' ? '本轮专注已完成' :
             view.phase === 'break' ? '总计时剩余 ' + clock(view.left) :
-              view.next ? clock(view.nextIn) + ' 后小憩' : '预计 ' + timeString(Date.now() + view.left) + ' 结束'
+              view.next ? clock(view.nextIn) + ' 后小憩' : '预计 ' + timeString(clockNow(state) + view.left) + ' 结束'
       if ($('#hint').textContent !== hint) $('#hint').textContent = hint
       $('#meter').style.strokeDashoffset = String(963.42 * (1 - view.ratio))
       $('#dot').setAttribute('transform', `rotate(${view.ratio * 300 - 150} 200 200)`)
@@ -107,23 +111,23 @@ function modal(title: string, body: string, name = '') {
   dialog.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${esc(title)}</h2>${btn('close', '关闭', 'X')}</div>
     <div class="dialog-body">${body}<p class="error" id="error" role="alert" hidden></p></div>`
   dialog.dataset.name = name
-  if (!dialog.open) dialog.showModal()
+  if (!dialog.open && !suspendedDialog) dialog.showModal()
   dialog.scrollTop = 0
   $('#dialog .dialog-body').scrollTop = 0
   $('#dialog input[autofocus]')?.focus()
 }
-function close() {
+function close(force = false) {
+  if (!force && (authenticating || dialog.dataset.name === 'rescue')) return
   if (dialog.open) dialog.close()
   suspendedDialog = false
   dialog.innerHTML = ''
   dialog.dataset.name = ''
-  if (sound.dataset.preview === 'yes') sound.pause()
+  if (sound.dataset.preview === 'yes') stopAudio()
   if (resumeOnCancel) {
     resumeOnCancel = false
     if (state.session?.paused) {
-      state.session = pause(state.session, Date.now())
-      void save(false)
-      background()
+      state.session = pause(state.session, clockNow(state))
+      changedClock()
       render()
     }
   }
@@ -151,19 +155,48 @@ function hideCurtain() {
   }
 }
 function selectSound() { return state.useCustom && state.custom ? 'custom' : prefs().sound }
-async function play(preview = false) {
+function refreshPreview() {
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#dialog [data-a="preview"]')) {
+    const active = !sound.paused && sound.dataset.preview === 'yes' && sound.dataset.key === b.dataset.val
+    b.setAttribute('aria-pressed',String(active))
+    b.innerHTML = icon(active ? 'Square' : 'Play',15)
+  }
+}
+function stopAudio() {
+  playSequence++
+  sound.pause()
+  refreshPreview()
+}
+sound.onended = refreshPreview
+async function play(preview = false, key = selectSound()) {
   const p = prefs()
   if (!preview && (p.muted || !p.volume || p.alerts === 'quiet' || platform === 'android')) return
-  sound.pause()
-  sound.dataset.preview = preview ? 'yes' : 'no'
-  sound.volume = p.volume / 100
-  const key = selectSound()
-  try {
-    sound.src = key === 'custom' ? await call('audio') : `assets/audio/${key}.${key === '4' ? 'mp3' : 'wav'}`
-    await sound.play()
-  } catch {
-    toast('此音频无法播放，请换一段声音')
+  if (preview && !sound.paused && sound.dataset.preview === 'yes' && sound.dataset.key === key) {
+    stopAudio()
+    return
   }
+  stopAudio()
+  if (preview && !p.volume) throw Error('音量为零，请先在设置中调高音量')
+  if (!isCue(key) && key !== 'custom') return
+  const sequence = playSequence
+  sound.dataset.preview = preview ? 'yes' : 'no'
+  sound.dataset.key = key
+  sound.volume = p.volume / 100
+  try {
+    const path = key === 'custom' ? await call('audio') : cueFile(key)
+    if (sequence !== playSequence) return
+    sound.src = path
+    await sound.play()
+    refreshPreview()
+  } catch {
+    if (sequence === playSequence) report(Error('此音频无法播放，请换一段声音'))
+  }
+}
+function changedClock() {
+  if ($('#toast').dataset.source === 'clock') $('#toast').hidden = true
+  live?.markClock()
+  void save(false)
+  background()
 }
 function background() {
   if (platform === 'web') return
@@ -171,9 +204,9 @@ function background() {
   void call('timer', { phase: view?.phase ?? 'idle', paused: !!run?.paused,
     title: run?.task || run?.plan.name || 'Countdown', sound: selectSound(),
     volume: p.muted || p.alerts === 'quiet' ? 0 : p.volume, quiet: p.alerts === 'quiet',
-    events: run ? schedule(run, Date.now()) : [] }).catch(report)
+    events: run ? schedule(run, clockNow(state)).map(e => ({...e, at:e.at-(state.cloud?.offset || 0)})) : [] }).catch(report)
 }
-function update(now = Date.now(), silent = false) {
+function update(now = clockNow(state), silent = false) {
   const run = state.session
   if (!run) {
     if (previousDay !== new Date().toDateString()) render()
@@ -219,12 +252,11 @@ function update(now = Date.now(), silent = false) {
 function start() {
   const run = state.session
   const plan = run?.plan || current(), task = run?.task ?? state.draft
-  state.session = begin(plan, task, Date.now(), uuid())
+  state.session = begin(plan, task, clockNow(state), uuid())
   previousPhase = ''; dismissed = ''
   ui.page = 'timer'
   update()
-  void save(false)
-  background()
+  changedClock()
 }
 function reset() {
   sound.pause()
@@ -235,70 +267,185 @@ function reset() {
   hideCurtain()
   close()
   render()
-  background()
-  void save()
+  changedClock()
 }
-function accountDialog() {
-  const a = ui.account
-  if (a) {
-    modal('账号与同步', `<div class="account"><div class="symbol">${icon('CloudCheck', 24)}</div><strong>${esc(a.user)}</strong>
-      <small>${esc(a.url)}</small></div>
-      <div class="row"><strong>自动同步</strong>${toggle('auto', state.autoSync, '自动同步')}</div>
-      <p>${ui.error ? esc(ui.error) : state.synced ? '上次同步于 ' + dateString(state.synced) + ' ' + timeString(state.synced) : '尚未同步'}</p>
-      <p>专注方案、记录和通用偏好会在设备间合并。运行中的计时和自定义音频仅留在本机。</p>
-      <div class="actions"><button data-a="disconnect" class="ghost" ${ui.syncing ? 'disabled' : ''}>断开连接</button>
-      <button data-a="sync-now" class="primary" ${ui.syncing ? 'disabled' : ''}>${icon('RefreshCw', 17)}${ui.syncing ? '同步中' : '立即同步'}</button></div>`, 'account')
+function accountDialog(mode: Mode = 'login') {
+  if (ui.account && mode !== 'delete' && mode !== 'password') {
+    modal('账号与同步',profilePanel(state,ui),'account')
     return
   }
-  modal('账号与同步', `<p>在其他设备上连接同一个网盘账号，即可合并专注方案、历史和偏好。计时本身只在本机运行。</p>
-    <form id="connect">
-      <label class="field">网盘服务<select name="service"><option value="nut">坚果云</option><option value="other">Nextcloud 或其他 WebDAV</option></select></label>
-      <label class="field">WebDAV 目录<input name="url" required type="url" autocomplete="off" value="https://dav.jianguoyun.com/dav/" readonly></label>
-      <label class="field">账号<input name="user" required autocomplete="off" autocapitalize="none" placeholder="网盘登录名或邮箱"></label>
-      <label class="field">应用密码<input type="password" name="password" autocomplete="off" required placeholder="在网盘中单独生成"></label>
-      <p>坚果云网页版 → 账户信息 → 安全选项 → 添加应用。请使用单独的应用密码。</p>
-      <p>连接后，本机记录（含任务名）会以 JSON 存入该目录的 Countdown-v3 文件夹。凭据由本机系统保护。请勿使用公共共享目录。</p>
-      <button type="submit" class="primary wide" ${ui.syncing || platform === 'web' ? 'disabled' : ''}>${icon('CloudSync', 18)}${platform === 'web' ? '请在安装版中连接' : ui.syncing ? '连接中' : '连接并合并数据'}</button>
-    </form>`, 'account')
+  const prev = $<HTMLFormElement>('#connect')
+  const user = ui.account?.user || prev?.querySelector<HTMLInputElement>('[name=user]')?.value
+  const url = prev?.querySelector<HTMLInputElement>('[name=url]')?.value
+  modal(headings[mode],authForm(mode,user,url),'auth')
 }
-async function synchronize(interactive: boolean, login?: Login) {
-  if (ui.syncing || (!ui.account && !login)) return
-  ui.syncing = true
-  const button = $<HTMLButtonElement>('#connect button[type=submit]')
-  if (button) { button.disabled = true; button.textContent = '连接中…' }
-  if (ui.account && dialog.open && dialog.dataset.name === 'account') accountDialog()
-  $('#header').innerHTML = header(state, ui)
-  try {
-    const before = JSON.stringify(state.library)
-    const library = await reconcile(state.device, () => state.library, args => call('dav', args), login)
-    if (login) {
-      await call('login', login)
-      ui.account = { user: login.user, url: login.url }
+function refreshAccount() {
+  $('#header').innerHTML = header(state,ui)
+  if (dialog.open && dialog.dataset.name === 'account') {
+    const scroll = $('.dialog-body').scrollTop
+    accountDialog()
+    $('.dialog-body').scrollTop = scroll
+  }
+}
+async function rpc<T>(payload: Record<string,unknown>) {
+  const account = ui.account
+  if (!account) throw Error('请先登录')
+  const answer = await request<T>(p => call('cloud',p),account.url,payload)
+  if (account !== ui.account) throw Error('登录状态已改变')
+  return answer
+}
+async function forget(keep = false) {
+  live?.stop()
+  live = undefined
+  ui.account = null
+  ui.error = ''
+  ui.syncing = false
+  backup = undefined
+  resumeOnCancel = false
+  close(true)
+  if (!keep) {
+    stopAudio()
+    state.session = null
+    state.draft = ''
+    state.library = empty()
+    previousPhase = dismissed = ''
+    ui.immersive = false
+    hideCurtain()
+  } else if (state.session && state.cloud) {
+    const d = state.cloud.offset
+    state.session = {...state.session, started:state.session.started-d, anchor:state.session.anchor-d}
+  }
+  state.device = uuid()
+  state.synced = 0
+  state.autoSync = true
+  delete state.cloud
+  render()
+  background()
+  await Promise.all([save(false), call('logout')])
+}
+function received(e: SyncEvent) {
+  const hadError = !!ui.error
+  ui.error = ''
+  if (e.timer) {
+    stopAudio()
+    resumeOnCancel = false
+    if (dialog.dataset.name === 'stop') close(true)
+    hideCurtain()
+    previousPhase = dismissed = ''
+    if (!state.session) {
+      state.draft = ''
+      ui.immersive = false
+      fullscreen()
     }
-    state.library = merge(state.library, library)
-    state.synced = Date.now()
-    ui.error = ''
-    await save(false)
-    if (interactive) toast('已与网盘同步')
-    if (before !== JSON.stringify(state.library)) { render(); background() }
-  } catch (e) {
-    ui.error = message(e)
-    if (interactive) report(e)
+  }
+  if (e.changed || hadError) {
+    render()
+    if (e.timer) update(clockNow(state),true)
+    background()
+  }
+  if (e.saved || e.changed) void save(false)
+  if (e.conflict) toast('另一台设备已更新计时，已采用最新状态')
+  else if (e.timer && e.owner) {
+    const status = !state.session ? '结束了计时' : state.session.paused ? '已暂停计时' :
+      snap()?.phase === 'done' ? '已完成计时' : '正在计时'
+    toast(e.owner + ' ' + status, 'clock')
+  }
+  if (!ui.syncing && (hadError || e.changed || e.saved)) refreshAccount()
+}
+function connectLive() {
+  live?.stop()
+  if (!ui.account?.uid) return
+  attach(state,ui.account.uid)
+  live = new Live(state,{
+    send: body => rpc<Packet>(body),
+    visible: () => desktop || !document.hidden || !!state.session && !state.session.paused && snap()?.phase !== 'done',
+    received,
+    failed(error) {
+      if (error instanceof Expired) {
+        void forget().then(() => toast(error.message)).catch(report)
+        return
+      }
+      if (ui.error === error.message) return
+      ui.error = error.message
+      if (ui.page === 'settings') render()
+      refreshAccount()
+    }
+  })
+  live.kick(true)
+}
+async function synchronize() {
+  if (!live || ui.syncing) return
+  ui.syncing = true
+  refreshAccount()
+  try {
+    if (await live.sync()) toast('计时和数据已同步')
   } finally {
     ui.syncing = false
-    if (button) { button.disabled = false; button.textContent = '连接并合并数据' }
-    $('#header').innerHTML = header(state, ui)
-    if (ui.account && dialog.open && dialog.dataset.name === 'account') accountDialog()
+    refreshAccount()
   }
+}
+async function authorize(form: HTMLFormElement,data: FormData) {
+  if (authenticating) return
+  const value = (name: string) => String(data.get(name) || '')
+  const mode = form.dataset.mode as Mode
+  const user = ui.account?.user || normalizeUser(value('user'))
+  const password = value('password')
+  if (mode === 'register' || mode === 'recover') checkPassword(password,value('confirm'))
+  if (mode === 'password') checkPassword(value('next'),value('confirm'))
+  const submit = form.querySelector<HTMLButtonElement>('[type=submit]')!
+  const label = submit.textContent
+  const fields = [...dialog.querySelectorAll<HTMLInputElement|HTMLButtonElement>('button,input')]
+  const disabled = fields.map(el=>el.disabled)
+  fields.forEach(el=>el.disabled=true)
+  submit.textContent = '正在处理…'
+  $('#error').hidden = true
+  authenticating = true
+  try {
+    const proof = await secret(user,password)
+    let rescue = ''
+    if (mode === 'delete') {
+      await rpc({op:'delete',secret:proof})
+      await forget()
+      toast('账号与云端数据已删除')
+      return
+    } else if (mode === 'password') {
+      const next = await secret(user,value('next'))
+      rescue = (await rpc<{rescue:string}>({op:'password',secret:proof,next})).rescue
+    } else {
+      const url = normalizeService(value('url'))
+      const result = await request<LoginResult>(p => call('cloud',p),url,{
+        op:mode, user, secret:proof, title:hostName, ...(mode === 'recover' ? {code:value('code')} : {})
+      })
+      const login = credential(result,user,url)
+      if (state.cloud && state.cloud.uid !== login.uid)
+        throw Error('本机仍有其他账号的数据，请先重新登录原账号并退出')
+      await call('login',login)
+      ui.account = {uid:login.uid,user,url,device:login.device}
+      ui.error = ''
+      connectLive()
+      void save(false)
+      render()
+      rescue = result.rescue || ''
+    }
+    if (rescue && /^[a-f0-9]{32}$/.test(rescue)) modal('账号恢复',rescuePanel(rescue),'rescue')
+    else { close(true); toast('已登录 ' + user) }
+  } finally {
+    authenticating = false
+    fields.forEach((el,i)=>el.disabled=disabled[i])
+    submit.textContent = label
+  }
+}
+async function showDevices() {
+  const account = ui.account
+  const {devices,device} = await rpc<{devices: Device[]; device: string}>({op:'devices'})
+  if (account === ui.account && dialog.open && ['account','revoke'].includes(dialog.dataset.name!))
+    modal('登录设备', devicesPanel(devices,device),'devices')
 }
 
 function showSound() {
-  modal('提示音', `<label class="field">提醒声音<select id="sound-list">${
-    options([['1', '提示音 1'], ['2', '提示音 2'], ['3', '提示音 3'], ['4', '提示音 4'],
-      ...(state.custom ? [['custom', state.custom]] : [])], selectSound())}</select></label>
-    <div class="actions"><button class="ghost" data-a="audio">${icon('FileMusic', 16)}导入音频</button>
-      <button class="primary" data-a="preview">${icon('Play', 14)}试听</button></div>
-    <p>支持 MP3、WAV 和设备可解码的 OGG，最大 8 MB。自定义音频保存在本机。试听使用设定的音量。</p>`, 'sound')
+  const pos = dialog.dataset.name === 'sound' ? $('.dialog-body').scrollTop : 0
+  modal('提示音', soundsPanel(state),'sound')
+  $('.dialog-body').scrollTop = pos
 }
 
 function intervals() {
@@ -333,8 +480,7 @@ async function submit(form: HTMLFormElement) {
   } else if (form.id === 'goal') {
     set(state, 'goal', Number(data.get('goal')))
   } else if (form.id === 'connect') {
-    return synchronize(true, normalize({ url: String(data.get('url')), user: String(data.get('user')),
-      password: String(data.get('password')) }))
+    return authorize(form,data)
   }
   close()
   render()
@@ -392,11 +538,10 @@ async function action(a: string, v = '') {
     case 'toggle': case 'repeat':
       if (!run || snap()?.phase === 'done') start()
       else {
-        state.session = pause(run, Date.now())
+        state.session = pause(run, clockNow(state))
         if (state.session.paused) sound.pause()
         render()
-        void save(false)
-        background()
+        changedClock()
       }
       return
     case 'reset': reset(); return
@@ -405,21 +550,20 @@ async function action(a: string, v = '') {
       if (snap()?.completed) { reset(); return }
       if (!run.paused) {
         resumeOnCancel = true
-        state.session = pause(run, Date.now())
+        state.session = pause(run, clockNow(state))
         sound.pause()
         render()
-        background()
-        void save(false)
+        changedClock()
       }
       modal('提前结束专注？', `<p>已经专注 ${duration(Math.floor(snap()!.focus / 1000))}。提前结束的时长会计入今日专注，不计入完成次数。</p>
         <div class="actions"><button class="text-btn danger" data-a="discard">放弃记录</button>
           <button class="ghost" data-a="close">返回</button>
-          <button class="primary" data-a="end">结束并保存</button></div>`)
+          <button class="primary" data-a="end">结束并保存</button></div>`, 'stop')
       return
     case 'end': case 'discard':
       resumeOnCancel = false
       if (run && a === 'end') {
-        const item = entry(run, Date.now())
+        const item = entry(run, clockNow(state))
         if (item.focus > 0) write(state, 'h:' + run.id, item)
       }
       reset()
@@ -433,12 +577,11 @@ async function action(a: string, v = '') {
       return
     case 'skip':
       if (run) {
-        state.session = skip(run, Date.now())
+        state.session = skip(run, clockNow(state))
         sound.pause()
         hideCurtain()
-        update(Date.now(), true)
-        background()
-        void save(false)
+        update(clockNow(state), true)
+        changedClock()
       }
       return
     case 'immersive':
@@ -457,7 +600,18 @@ async function action(a: string, v = '') {
       return
     case 'tray': await call('tray'); return
     case 'sound': showSound(); return
-    case 'preview': await play(true); return
+    case 'preview':
+      $('#error').hidden = true
+      await play(true,v || selectSound())
+      return
+    case 'choose-sound':
+      if (v !== 'custom' && !isCue(v)) return
+      stopAudio()
+      state.useCustom = v === 'custom'
+      if (isCue(v)) set(state,'sound',v)
+      showSound()
+      background()
+      break
     case 'audio': {
       const name = await call('pickSound')
       if (!name) return
@@ -475,31 +629,43 @@ async function action(a: string, v = '') {
     case 'delete-entry': confirmAction('删除这条记录？', '删除也会同步到其他已连接的设备。', 'remove-entry', '删除', v); return
     case 'remove-entry': write(state, 'h:' + v, null); close(); break
     case 'sync': accountDialog(); return
-    case 'sync-now': await synchronize(true); return
+    case 'auth': accountDialog(v as Mode); return
+    case 'saved-code': close(true); return
+    case 'devices': await showDevices(); return
+    case 'revoke-check':
+      confirmAction('移除此设备？','设备下次连接时会退出账号。其他设备上的计时不受影响。','revoke','移除',v)
+      dialog.dataset.name = 'revoke'
+      return
+    case 'revoke':
+      await rpc({op:'revoke', device:v})
+      await showDevices()
+      return
+    case 'sync-now': await synchronize(); return
     case 'auto':
       state.autoSync = !state.autoSync
-      clearTimeout(syncTimeout)
-      await save(false)
-      accountDialog()
-      if (state.autoSync) void synchronize(true)
-      return
-    case 'disconnect':
-      modal('断开网盘连接？', `<p>将移除本机凭据，网盘中的数据不会删除。保留本机副本时，连接另一个账号会把这些数据合并到新账号。</p>
-        <div class="actions"><button class="ghost" data-a="logout" data-val="keep">保留本机副本</button>
-          <button class="primary" data-a="logout" data-val="clear" ${run ? 'disabled' : ''}>清除本机记录</button></div>
-        ${run ? '<p>请先返回并结束计时，再清除本机记录。</p>' : ''}`)
-      return
-    case 'logout':
-      if (ui.syncing) throw new Error('请等待本次同步结束')
-      await call('logout')
-      if (v === 'clear' && !run) { state.library = empty(); state.draft = '' }
-      state.device = uuid()
-      state.synced = 0
-      ui.account = null; ui.error = ''
-      close()
       await save(false)
       render()
+      accountDialog()
+      if (state.autoSync) void synchronize()
       return
+    case 'disconnect':
+      modal('退出登录？', `<p>云端计时不会停止。默认清除本机的账号数据，其他设备和云端记录不受影响。</p>
+        ${state.cloud?.pending || state.cloud?.dirty.length ? '<p class="warn">还有未同步的更改，建议先手动同步或保留本机副本。</p>' : ''}
+        <p>如果保留副本，下次登录时会将本机数据合并到登录的账号。</p>
+        <div class="actions"><button class="ghost" data-a="logout" data-val="keep">保留副本并退出</button>
+          <button class="primary" data-a="logout" data-val="clear">清除本机数据并退出</button></div>`,'disconnect')
+      return
+    case 'logout': {
+      if (authenticating || !ui.account) return
+      authenticating = true
+      live?.stop()
+      try {
+        const revoked = await rpc({op:'logout'}).then(()=>true,()=>false)
+        await forget(v === 'keep')
+        toast(revoked ? '已退出登录' : '已从本机退出，可从其他设备移除此登录')
+      } finally { authenticating = false }
+      return
+    }
     case 'export':
       if (await call('export', { data: JSON.stringify(state.library) })) toast('已导出备份')
       return
@@ -509,11 +675,14 @@ async function action(a: string, v = '') {
       try { backup = validate(JSON.parse(raw)) }
       catch { throw new Error('文件无效，请选择 Countdown 3 导出的 JSON 备份') }
       const count = history({ ...state, library: backup }).length
-      confirmAction('合并备份？', `此备份包含 ${count} 条专注记录。相同记录保留最近一次修改，已删除的记录不会因旧备份而恢复。${ui.account ? '更改会同步到已连接的网盘。' : ''}`, 'merge', '合并')
+      confirmAction('合并备份？', `此备份包含 ${count} 条专注记录。相同记录保留最近一次修改，已删除的记录不会因旧备份而恢复。${ui.account ? '更改会同步到此账号的其他设备。' : ''}`, 'merge', '合并')
       return
     }
     case 'merge':
-      if (backup) state.library = validate(merge(state.library, backup))
+      if (backup) {
+        state.library = validate(merge(state.library, backup))
+        if (state.cloud) state.cloud.dirty = Object.keys(state.library.records)
+      }
       backup = undefined
       toast('备份已合并')
       close()
@@ -521,11 +690,11 @@ async function action(a: string, v = '') {
       break
     case 'about':
       modal('关于 Countdown', `<div class="account"><img width="62" alt="" src="assets/clock.svg">
-        <strong>Countdown 3.0.0</strong><small>silentcaty · Windows / macOS / Android</small></div>
+        <strong>Countdown 3.1.0</strong><small>silentcaty · Windows / macOS / Android</small></div>
         <p>专注中穿插短休息，结束后可以再休息一会。统计按记录结束时的本地日期汇总，暂停与休息不计入专注时间。</p>
         ${desktop ? '<p>空格开始或暂停，M 切换置顶迷你钟，F 切换沉浸模式，Esc 退出弹窗或跳过休息。计时中关闭窗口会收至后台。</p>' : ''}
-        <p>默认仅保存在本机。启用同步后，数据由你选择的网盘服务存储。</p>
-        <p>字体 Manrope · 图标 Lucide · 海岸插画 ImageGen</p>
+        <p>未登录时数据仅保存在本机。登录后，同一账号的设备共享方案、记录、通用偏好和计时。退出或离线时无法实时互控。</p>
+        <p>字体 Manrope · 图标 Lucide · 音效 Kenney · 海岸插画 ImageGen</p>
         <button class="ghost wide" data-a="licenses">开源许可</button>`)
       return
     case 'licenses':
@@ -533,6 +702,7 @@ async function action(a: string, v = '') {
       return
     case 'refresh-service': background(); return
     case 'tick': update(); return
+    case 'resume-app': update(); live?.kick(true); return
     case 'back':
       if (dialog.open) close()
       else if (!shade.hidden) await action('dismiss')
@@ -549,18 +719,7 @@ async function action(a: string, v = '') {
 declare const LEGAL: string
 function change(el: HTMLInputElement | HTMLSelectElement) {
   if (el.name === 'mode') return intervals()
-  if (el.name === 'service') {
-    const url = $<HTMLInputElement>('#connect [name=url]')
-    url.readOnly = el.value === 'nut'
-    url.value = url.readOnly ? 'https://dav.jianguoyun.com/dav/' : ''
-    url.placeholder = 'https://cloud.example.com/remote.php/dav/files/用户名/'
-    return
-  }
-  if (el.id === 'sound-list') {
-    sound.pause()
-    state.useCustom = el.value === 'custom'
-    if (!state.useCustom) set(state, 'sound', el.value as '1' | '2' | '3' | '4')
-  } else if (el.id === 'volume') set(state, 'volume', Number(el.value))
+  if (el.id === 'volume') set(state, 'volume', Number(el.value))
   else if (el.dataset.setting === 'theme') set(state, 'theme', el.value as 'light' | 'dark' | 'system')
   else if (el.dataset.setting === 'alerts') set(state, 'alerts', el.value as 'screen' | 'window' | 'quiet')
   else return
@@ -610,11 +769,10 @@ function listen() {
   media.addEventListener('change', () => render())
   const resume = () => {
     update()
-    if (state.autoSync && Date.now() - state.synced > 60000) void synchronize(false)
+    live?.kick(true)
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resume() })
   window.addEventListener('online', resume)
-  window.setInterval(() => { if (state.autoSync && !document.hidden) void synchronize(false) }, 300000)
   window.setInterval(() => { if (state.session || previousDay !== new Date().toDateString()) update() }, 300)
 }
 async function boot() {
@@ -626,16 +784,25 @@ async function boot() {
   }
   if (!raw) await save(false)
   ui.account = await call('account').catch(() => {
-    toast('暂时无法读取网盘凭据，请解锁系统凭据或重新连接')
+    toast('登录凭据暂时不可用，请解锁系统或重新登录')
     return null
   })
+  if (ui.account && !ui.account.uid) {
+    ui.account = null
+    await call('logout').catch(()=>false)
+    toast('旧版网盘同步已停用，本机数据已保留，可登录 Countdown 账号')
+  }
+  if (ui.account && state.cloud && ui.account.uid !== state.cloud.uid) {
+    ui.account = null
+    toast('账号与本机数据不符，已停止同步。请重新登录原账号')
+  }
   listen()
   render()
-  update(Date.now(), true)
+  update(clockNow(state), true)
   background()
   document.body.dataset.ready = 'true'
   void call('ready').catch(report)
-  if (state.autoSync) void synchronize(false)
+  connectLive()
 }
 void boot().catch(e => {
   main.innerHTML = `<article class="page sheet"><h1>无法打开本机数据</h1>

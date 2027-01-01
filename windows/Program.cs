@@ -13,8 +13,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Countdown 专注计时与休息提醒")]
 [assembly: AssemblyCompany("silentcaty")]
 [assembly: AssemblyProduct("Countdown")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyVersion("3.1.0.0")]
+[assembly: AssemblyFileVersion("3.1.0.0")]
 
 namespace Countdown {
     static class Program {

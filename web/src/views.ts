@@ -2,7 +2,8 @@ import { btn, esc, icon, type Icon } from './icons.ts'
 import { clock, duration, presets, type Plan, type Snapshot } from './timer.ts'
 import { getPreferences, history, plans, statistics, type Preferences, type State, dayKey } from './data.ts'
 import { platform } from './bridge.ts'
-import type { Account } from './sync.ts'
+import type { Profile as Account } from './cloud.ts'
+import { cueName } from './sounds.ts'
 
 export const desktop = platform === 'macos' || platform === 'windows'
 export type Page = 'timer' | 'history' | 'settings'
@@ -44,8 +45,8 @@ export function header(s: State, ui: UI) {
       ${btn('mute', p.muted ? '开启提示音' : '静音', p.muted ? 'VolumeX' : 'Volume2')}
       ${btn('theme', '切换明暗主题', document.documentElement.dataset.dark === 'yes' ? 'Sun' : 'Moon')}
       <button data-a="sync" class="cloud-btn ${ui.error ? 'warn' : ''}" aria-label="账号与同步">
-        ${icon(ui.syncing ? 'CloudSync' : ui.error ? 'CloudOff' : ui.account ? 'CloudCheck' : 'Cloud', 19)}
-        <span>${ui.syncing ? '同步中' : ui.error ? '待同步' : ui.account ? '已连接' : '云同步'}</span>
+        ${icon(ui.syncing ? 'CloudSync' : ui.error ? 'CloudOff' : ui.account ? s.autoSync ? 'CloudCheck' : 'Cloud' : 'Cloud', 19)}
+        <span>${ui.syncing ? '同步中' : ui.error ? '待同步' : ui.account ? s.autoSync ? s.synced ? '已连接' : '连接中' : '手动同步' : '登录'}</span>
       </button>
     </div>`
 }
@@ -192,15 +193,15 @@ export function settings(s: State, ui: UI) {
   return `<article class="page">
     ${heading('个性化', '设置', `<button class="ghost" data-a="about">${icon('Info', 17)}关于</button>`)}
     <div class="sheet">
-      ${row('Cloud', '账号与同步', `<button class="ghost" data-a="sync">${ui.account ? '管理' : '连接'}${icon('ChevronRight', 16)}</button>`,
-        ui.account ? esc(ui.account.user) : '使用同一 WebDAV 账号，共享方案和记录')}
+      ${row('Cloud', '账号与同步', `<button class="ghost" data-a="sync">${ui.account ? '管理' : '登录'}${icon('ChevronRight', 16)}</button>`,
+        ui.account ? esc(ui.account.user) + (ui.error ? ' · 待重试' : s.autoSync ? ' · 实时同步' : ' · 手动同步') : '同一账号跨设备查看和控制计时')}
       ${row('Target', '每日目标', `<button class="text-btn" data-a="goal">${p.goal} 分钟 ${icon('ChevronRight', 15)}</button>`)}
       ${row('SlidersHorizontal', '专注方案', `<button data-a="plans" class="text-btn">管理 ${icon('ChevronRight', 15)}</button>`, '切换、创建或调整计时与休息间隔')}
     </div>
     <h2>声音与提醒</h2><div class="sheet">
       ${row('Bell', '休息提醒', choice('alerts', [['screen', desktop ? '全屏休息' : '深色遮罩'], ['window', '应用内提醒'], ['quiet', '仅计时']], p, '休息提醒'),
         platform === 'android' ? '锁屏提醒需允许系统通知' : '全屏时按 Esc 可跳过当前休息')}
-      ${row('Music2', '提示音', `<button data-a="sound" class="text-btn">${s.useCustom ? '自定义' : '提示音 ' + p.sound} ${icon('ChevronRight', 15)}</button>`)}
+      ${row('Music2', '提示音', `<button data-a="sound" class="text-btn">${s.useCustom && s.custom ? '自定义' : cueName(p.sound)} ${icon('ChevronRight', 15)}</button>`)}
       ${row('Volume2', '音量', `<input type="range" min="0" max="100" id="volume" aria-label="音量" value="${p.volume}"><output id="level">${p.volume}%</output>`)}
       ${row('VolumeX', '静音', toggle('mute', p.muted, '静音'))}
     </div>
@@ -211,7 +212,7 @@ export function settings(s: State, ui: UI) {
     <h2>本地数据</h2><div class="sheet">
       ${row('Archive', '备份与恢复', `<button class="text-btn" data-a="import">导入</button><button class="ghost" data-a="export">导出</button>`, 'JSON 文件，不含登录信息和自定义音频')}
     </div>
-    <p class="version">Countdown · 3.0.0</p>
+    <p class="version">Countdown · 3.1.0</p>
   </article>`
 }
 

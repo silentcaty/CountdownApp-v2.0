@@ -1,0 +1,15 @@
+Countdown 3.1 · Additional notification effects
+
+Source effects by Kenney (www.kenney.nl), released under CC0 1.0.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Interface Sounds — https://kenney.nl/assets/interface-sounds
+  glass_001, glass_004, pluck_002, confirmation_001, open_004
+Impact Sounds — https://kenney.nl/assets/impact-sounds
+  impactBell_heavy_001, impactWood_light_001, impactWood_medium_002
+Digital Audio — https://kenney.nl/assets/digital-audio
+  highDown, lowThreeTone
+
+The above CC0 samples were trimmed, layered, retimed and level-adjusted for
+Countdown. They are distributed as bowl, wood, glass, pluck, pulse, chirp,
+ping and lift. The four original Countdown sounds are separate assets.
