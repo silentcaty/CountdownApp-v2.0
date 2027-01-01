@@ -63,7 +63,7 @@ node scripts/android.mjs --unsigned
 | `COUNTDOWN_KEY_ALIAS` | 私钥条目名称 |
 | `COUNTDOWN_KEY_PASSWORD` | 密钥库和私钥的口令，脚本按同一口令处理 |
 
-签名后脚本会验证证书和对齐，生成 `dist/Countdown-Android.apk`。请勿提交密钥或口令。自行签名的 APK 与官方包签名不同，不能直接覆盖官方包。切换签名前请先导出备份。发布升级时应继续使用同一密钥和包名 `io.github.silentcaty.countdown`，并增加 `versionCode`。v3.1 使用 `30000`。
+签名后脚本会验证证书和对齐，生成 `dist/Countdown-Android.apk`。请勿提交密钥或口令。自行签名的 APK 与官方包签名不同，不能直接覆盖官方包。切换签名前请先导出备份。发布升级时应继续使用同一密钥和包名 `io.github.silentcaty.countdown`，并增加 `versionCode`。v3.1 使用 `30100`。
 
 ## 校验发行文件
 
@@ -102,7 +102,7 @@ FA:E0:F6:31:65:21:50:BB:65:76:A5:3A:FA:F6:C1:E9:AB:11:D9:51:A5:4A:A6:47:D4:08:08
 
 [账号工作流](../.github/workflows/sync.yml)先跑内存数据库测试，仅在原仓库使用一次性账号验证公开服务，测试结束后清除账号和数据。
 
-[Windows 与 Android 工作流](../.github/workflows/checks.yml)运行类型检查、核心测试、10 种视口下的界面测试、Windows 原生启动和 Android 未签名构建。[macOS 工作流](../.github/workflows/macos.yml)在 Apple 芯片上构建、验证网络和启动，再在 Intel 上解压并启动同一个安装包。签名密钥不参与公开工作流。
+[Windows 与 Android 工作流](../.github/workflows/checks.yml)运行类型检查、核心测试、10 种视口下的界面测试、Windows 原生启动和 Android 未签名构建。[macOS 工作流](../.github/workflows/macos.yml)在 Intel 上构建通用程序、验证网络和启动，再在 Apple 芯片上解压并启动同一个安装包。签名密钥不参与公开工作流。
 
 发布前还应在 Android 设备或模拟器上用签名包验证首次通知授权、息屏提醒、从通知栏暂停与继续、桌面远程暂停时撤销闹钟、提前结束、覆盖安装和记录保留。Android 后台调度参阅[闹钟说明](https://developer.android.com/develop/background-work/services/alarms/schedule)和[前台服务类型](https://developer.android.com/develop/background-work/services/fgs/service-types)。
 
